@@ -32,6 +32,8 @@ Run these files in order (SQL Editor, or `psql`):
      so the public anon key can read **live** jobs only (drafts/expired were readable before).
    - `20261126000300_blog_first_image.sql` — generated `blogs.first_image_url` (first `<img>` in the post), so
      the blog list and sidebar don't have to load every post's full HTML for thumbnails.
+   - `20261201000000_tool_votes.sql` — `vote_tool()` adds +1/-1 to `tools.votes` (never below 0) for
+     the AI tools upvote button (`POST /api/tools/:id/vote`, rate-limited per IP).
 3. `seed-roadmaps.sql` — optional roadmap content (safe to re-run).
 
 `rls_policies.sql` is an older, more detailed version of the RLS setup and overlaps with

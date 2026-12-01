@@ -7,3 +7,9 @@
 
 /** Newsletter signups allowed per IP per hour (many students can share one network). */
 export const SUBSCRIBE_LIMIT_PER_HOUR = 30;
+
+/** Tool votes per IP per hour, across all tools. */
+export const VOTE_LIMIT_PER_HOUR = 60;
+
+/** Vote changes per IP per tool per day (one upvote plus undoing it). */
+export const VOTE_LIMIT_PER_TOOL_PER_DAY = 2;

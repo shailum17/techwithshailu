@@ -1,7 +1,8 @@
 'use client';
 
 import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { readIdSet, setIdInSet, TOOL_VOTES_KEY } from '@/lib/localIdSet';
 import { motion, type Variants } from 'framer-motion';
 
 /* ── Types ────────────────────────────────────────────────────── */
@@ -189,14 +190,41 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
   const { name, description, category, url, logo, is_free, votes } = tool;
   const [upvoted, setUpvoted] = useState(false);
   const [localVotes, setLocalVotes] = useState(votes ?? 0);
+  const [voting, setVoting] = useState(false);
+
+  // Which tools this browser voted for (read after mount: no SSR mismatch)
+  useEffect(() => {
+    if (tool.id) setUpvoted(readIdSet(TOOL_VOTES_KEY).has(tool.id));
+  }, [tool.id]);
 
   const colorClass  = categoryColors[category]    || 'text-ink-muted bg-surface-tertiary border-surface-border';
   const avatarClass = categoryAvatarBg[category]  || 'bg-surface-tertiary text-ink-muted';
 
-  const handleUpvote = (e: React.MouseEvent) => {
+  // Saved via POST /api/tools/:id/vote; reverted if the server refuses (#51)
+  const handleUpvote = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (upvoted) { setLocalVotes(v => v - 1); setUpvoted(false); }
-    else         { setLocalVotes(v => v + 1); setUpvoted(true); }
+    if (!tool.id || voting) return;
+    const next  = !upvoted;
+    const delta = next ? 1 : -1;
+    setVoting(true);
+    setUpvoted(next);
+    setLocalVotes(v => Math.max(0, v + delta));
+    try {
+      const res = await fetch(`/api/tools/${tool.id}/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const d = await res.json();
+      if (typeof d.votes === 'number') setLocalVotes(d.votes);
+      setIdInSet(TOOL_VOTES_KEY, tool.id, next);
+    } catch {
+      setUpvoted(!next);
+      setLocalVotes(v => Math.max(0, v - delta));
+    } finally {
+      setVoting(false);
+    }
   };
 
   const formatVotes = (v: number) =>

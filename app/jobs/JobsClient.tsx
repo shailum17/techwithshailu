@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BOOKMARKS_KEY, readIdSet, setIdInSet } from '@/lib/localIdSet';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { safeHttpUrl } from '@/lib/validate';
@@ -215,7 +216,14 @@ function CompanyAvatar({ logoUrl, company }: { logoUrl?: string; company: string
 
 /* ─── Job card ─────────────────────────────────────────────── */
 function JobCard({ job }: { job: Job }) {
+  // Saved in this browser (localStorage), read after mount (#51)
   const [bookmarked, setBookmarked] = useState(false);
+  useEffect(() => { setBookmarked(readIdSet(BOOKMARKS_KEY).has(job.id)); }, [job.id]);
+  const toggleBookmark = () => {
+    const next = !bookmarked;
+    setBookmarked(next);
+    setIdInSet(BOOKMARKS_KEY, job.id, next);
+  };
   const jobIsNew = job.createdAt
     ? Date.now() - new Date(job.createdAt).getTime() < 24 * 3600 * 1000
     : false;
@@ -248,12 +256,13 @@ function JobCard({ job }: { job: Job }) {
 
       {/* Bookmark */}
       <button
-        onClick={e => { e.preventDefault(); e.stopPropagation(); setBookmarked(!bookmarked); }}
+        onClick={e => { e.preventDefault(); e.stopPropagation(); toggleBookmark(); }}
         className="absolute top-3.5 right-3.5 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-150"
         style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
         onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(168,230,61,0.35)')}
         onMouseLeave={e => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
         aria-label="Bookmark"
+        aria-pressed={bookmarked}
       >
         <svg className={`w-3.5 h-3.5 transition-colors ${bookmarked ? 'text-lime' : 'text-white/30 group-hover:text-white/60'}`}
              fill={bookmarked ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
