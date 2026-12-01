@@ -5,6 +5,7 @@ import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { safeHttpUrl } from '@/lib/validate';
 import { compareByDeadline } from '@/lib/jobPipeline';
+import { batchYearOptions, filterJobs, matchesBatch, matchesLocation } from '@/lib/jobFilters';
 
 export interface Job {
   id: string;
@@ -26,7 +27,7 @@ export interface Job {
 }
 
 const LOCATIONS   = ['Remote', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Noida', 'Delhi'];
-const BATCH_YEARS = ['2025', '2026', '2027', '2028+'];
+const BATCH_YEARS = batchYearOptions();
 const JOB_TYPES   = ['Job', 'Internship', 'Full-time'];
 
 /* ─── #5 Card skeleton ─────────────────────────────────────── */
@@ -463,7 +464,7 @@ function FiltersPanel({
             checked={locations.includes(l)}
             onChange={() => toggleLoc(l)}
             label={l}
-            count={base.filter(j => j.location.includes(l)).length}
+            count={base.filter(j => matchesLocation(j.location, l)).length}
           />
         ))}
         <button onClick={() => setShowMore(!showMore)}
@@ -487,7 +488,7 @@ function FiltersPanel({
             checked={batchYears.includes(y)}
             onChange={() => toggleBatch(y)}
             label={y}
-            count={base.filter(j => j.batch_year && String(j.batch_year) === y).length}
+            count={base.filter(j => matchesBatch(j.batch_year, y)).length}
           />
         ))}
       </div>
@@ -533,11 +534,9 @@ export default function JobsClient({ initialJobs, initialParams }: {
     setTimeout(() => setLoading(false), 400);
   };
 
-  const jobs = base
-    .filter(j => !q || j.title.toLowerCase().includes(q.toLowerCase()) || j.company.toLowerCase().includes(q.toLowerCase()))
-    .filter(j => locations.length === 0 || locations.some(l => j.location.toLowerCase().includes(l.toLowerCase())))
-    .filter(j => batchYears.length === 0 || (j.batch_year && batchYears.includes(String(j.batch_year))))
-    .filter(j => !jobType || j.type === jobType)
+  // base holds every open job; URL params only seed the filter state, so
+  // changing or clearing a filter always works on the full list (#35)
+  const jobs = filterJobs(base, { q, locations, batchYears, jobType })
     .sort((a, b) => sort === 'deadline'
       ? compareByDeadline(a, b)   // undated jobs last
       : (b.createdAt || '').localeCompare(a.createdAt || ''));

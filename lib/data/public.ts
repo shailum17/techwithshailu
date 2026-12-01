@@ -24,7 +24,13 @@ export type JobRow  = Record<string, any> & { id: string; title: string; company
 export type ToolRow = Record<string, any> & { id: string; name: string };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/** Columns for job lists/cards: everything except the (large) description. */
+export const JOB_LIST_COLUMNS =
+  'id, title, company, location, type, salary, batch_year, deadline, tags, is_featured, status, source, apply_link, logo_url, created_at, updated_at';
+
 export interface JobQuery {
+  /** Columns to select (default '*'). Lists should use JOB_LIST_COLUMNS. */
+  columns?: string;
   type?: string;
   location?: string;
   batchYear?: number;
@@ -41,7 +47,7 @@ export interface JobQuery {
 export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
   // Live and still open: past-deadline jobs are hidden even before the daily
   // cron marks them expired
-  let query = supabase.from('jobs').select('*').eq('status', 'live').or(openDeadlineFilter());
+  let query = supabase.from('jobs').select(opts.columns ?? '*').eq('status', 'live').or(openDeadlineFilter());
 
   if (opts.type)                       query = query.eq('type', opts.type);
   if (opts.location)                   query = query.ilike('location', `%${opts.location}%`);
@@ -60,7 +66,7 @@ export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
 
   const { data, error } = await query;
   if (error) throw error;
-  return (data ?? []) as JobRow[];
+  return (data ?? []) as unknown as JobRow[];
 }
 
 /**
