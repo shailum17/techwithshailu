@@ -29,6 +29,8 @@ export interface Job {
 const LOCATIONS   = ['Remote', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Noida', 'Delhi'];
 const BATCH_YEARS = batchYearOptions();
 const JOB_TYPES   = ['Job', 'Internship', 'Full-time'];
+/** Job cards rendered per "Show more" step. */
+const JOBS_PER_PAGE = 24;
 
 /* ─── #4 Custom lime checkbox ──────────────────────────────── */
 function LimeCheckbox({
@@ -517,6 +519,13 @@ export default function JobsClient({ initialJobs, initialParams }: {
       ? compareByDeadline(a, b)   // undated jobs last
       : (b.createdAt || '').localeCompare(a.createdAt || ''));
 
+  // Render in pages so a long list stays fast; any filter/sort change
+  // starts again from the first page
+  const filterKey = JSON.stringify([q, locations, batchYears, jobType, sort]);
+  const [shown, setShown] = useState({ key: filterKey, count: JOBS_PER_PAGE });
+  const visibleCount = shown.key === filterKey ? shown.count : JOBS_PER_PAGE;
+  const visibleJobs  = jobs.slice(0, visibleCount);
+
   /* #7 Stagger variants */
   const containerVariants = {
     hidden:  {},
@@ -627,7 +636,7 @@ export default function JobsClient({ initialJobs, initialParams }: {
                   animate="visible"
                   className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
                 >
-                  {jobs.map(job => (
+                  {visibleJobs.map(job => (
                     <motion.div key={job.id} variants={cardVariants}>
                       <JobCard job={job} />
                     </motion.div>
@@ -652,6 +661,18 @@ export default function JobsClient({ initialJobs, initialParams }: {
                 </motion.div>
               )}
             </AnimatePresence>
+
+            {visibleCount < jobs.length && (
+              <div className="flex justify-center mt-8">
+                <button
+                  onClick={() => setShown({ key: filterKey, count: visibleCount + JOBS_PER_PAGE })}
+                  className="text-sm font-semibold py-2.5 px-6 rounded-xl text-white/80 hover:text-white transition-colors"
+                  style={{ border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)' }}
+                >
+                  Load more jobs ({jobs.length - visibleCount} more)
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

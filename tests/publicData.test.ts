@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase', () => ({
   supabase: { from: (t: string) => { calls.push(['from', t]); return builder(); } },
 }));
 
-import { listLiveJobs, getLiveJob, listTools, featuredOrLatest } from '@/lib/data/public';
+import { listLiveJobs, listAllLiveJobs, getLiveJob, listTools, featuredOrLatest } from '@/lib/data/public';
 
 beforeEach(() => { calls = []; result = { data: [], error: null }; });
 
@@ -89,5 +89,27 @@ describe('featuredOrLatest', () => {
   it('works with listTools', async () => {
     result = { data: [{ id: 't', name: 'Tool' }], error: null };
     expect(await featuredOrLatest(featured => listTools({ featured, limit: 4 }))).toHaveLength(1);
+  });
+});
+
+describe('listAllLiveJobs (no fixed cap on /jobs)', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, k) => ({ id: String(k), title: 't', company: 'c' }));
+  /** Each awaited query returns the next batch. */
+  const serveBatches = (batches: unknown[][]) => {
+    let i = 0;
+    result = { get data() { return batches[i++] ?? []; }, error: null } as typeof result;
+  };
+
+  it('keeps reading 1000-row batches until a short batch, without descriptions', async () => {
+    serveBatches([rows(1000), rows(1000), rows(250)]);
+    expect(await listAllLiveJobs()).toHaveLength(2250);
+    expect(calls.filter(c => c[0] === 'range').map(c => c.slice(1))).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+    expect(String(calls.find(c => c[0] === 'select')?.[1])).not.toContain('description');
+  });
+
+  it('stops at the safety ceiling', async () => {
+    serveBatches([rows(1000), rows(500), rows(1000)]);   // the DB honours the smaller last range
+    expect(await listAllLiveJobs(undefined, 1500)).toHaveLength(1500);
+    expect(calls.filter(c => c[0] === 'range').map(c => c.slice(1))).toEqual([[0, 999], [1000, 1499]]);
   });
 });

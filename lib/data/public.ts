@@ -69,6 +69,26 @@ export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
   return (data ?? []) as unknown as JobRow[];
 }
 
+/** Rows per request when reading every open job (PostgREST's default max-rows). */
+const ALL_JOBS_BATCH = 1000;
+
+/**
+ * Every open live job (newest first), read in batches of ALL_JOBS_BATCH so
+ * the list isn't cut off at one request's row limit. `max` is a safety
+ * ceiling, far above the site's volume. Throws on database errors.
+ */
+export async function listAllLiveJobs(columns = JOB_LIST_COLUMNS, max = 5000): Promise<JobRow[]> {
+  const all: JobRow[] = [];
+  while (all.length < max) {
+    const batch = await listLiveJobs({
+      columns, limit: Math.min(ALL_JOBS_BATCH, max - all.length), offset: all.length,
+    });
+    all.push(...batch);
+    if (batch.length < ALL_JOBS_BATCH) break;
+  }
+  return all;
+}
+
 /**
  * One live job by id, or null. Wrapped in React `cache` so a page's
  * generateMetadata and its body share a single query per request.

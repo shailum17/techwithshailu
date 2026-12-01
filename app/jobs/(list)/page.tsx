@@ -1,10 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import JobsClient, { type Job } from './JobsClient';
-import { JOB_LIST_COLUMNS, listLiveJobs } from '@/lib/data/public';
-
-/** Most open jobs loaded into the page (filtering happens in the browser). */
-const MAX_JOBS_ON_PAGE = 500;
+import { listAllLiveJobs } from '@/lib/data/public';
 
 export const metadata: Metadata = {
   title: 'Tech Jobs & Internships for CS Freshers 2026',
@@ -38,7 +35,8 @@ async function JobsContent({
   // or clearing a filter on the page could never show the other jobs (#35).
   let jobs: Job[] = [];
   try {
-    const rows = await listLiveJobs({ columns: JOB_LIST_COLUMNS, limit: MAX_JOBS_ON_PAGE });
+    // Every open job, in batches (no fixed cap); the page shows them 24 at a time
+    const rows = await listAllLiveJobs();
     // Rows come from the jobs table (schema matches JobsClient's Job shape)
     jobs = rows.map(j => ({
       ...j,
