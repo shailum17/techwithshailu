@@ -1,5 +1,6 @@
 'use client';
 
+import { deadlineEndsAt } from '@/lib/jobPipeline';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -110,7 +111,7 @@ function Countdown({ deadline }: { deadline: string | Date }) {
   const [timeLeft, setTimeLeft] = useState('');
   useEffect(() => {
     const tick = () => {
-      const diff = new Date(deadline).getTime() - Date.now();
+      const diff = deadlineEndsAt(deadline).getTime() - Date.now();
       if (diff <= 0) { setTimeLeft('Expired'); return; }
       const d = Math.floor(diff / 86_400_000);
       const h = Math.floor((diff % 86_400_000) / 3_600_000);
@@ -123,7 +124,7 @@ function Countdown({ deadline }: { deadline: string | Date }) {
   }, [deadline]);
 
   if (!timeLeft || timeLeft === 'Expired') return null;
-  const isUrgent = new Date(deadline).getTime() - Date.now() < 3 * 24 * 3600 * 1000;
+  const isUrgent = deadlineEndsAt(deadline).getTime() - Date.now() < 3 * 24 * 3600 * 1000;
   return (
     <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full"
       style={{
@@ -182,7 +183,7 @@ export default function JobCard({
   createdAt, created_at, logo_url, apply_link, source,
 }: JobCardProps) {
   const jobIsNew      = isNew(createdAt, created_at);
-  const showCountdown = deadline && new Date(deadline).getTime() - Date.now() < 3 * 24 * 3600 * 1000;
+  const showCountdown = deadline && deadlineEndsAt(deadline).getTime() - Date.now() < 3 * 24 * 3600 * 1000;
   const isRemote      = location.toLowerCase().includes('remote');
   const postedDate    = formatPostedDate(createdAt, created_at);
   const sourceLabel   = getSourceLabel(apply_link, source);

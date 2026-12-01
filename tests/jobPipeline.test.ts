@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  companyQueriesPerDay, formatInr, formatInrRange, pgrstInList,
+  companyQueriesPerDay, deadlineEndsAt, formatInr, formatInrRange, pgrstInList,
   normalizeJobType, parseFetchFilters, applyFetchFilters, jsearchDatePosted,
 } from '@/lib/jobPipeline';
 
@@ -112,5 +112,14 @@ describe('companyQueriesPerDay (#44)', () => {
     expect(companyQueriesPerDay('99', 28)).toBe(28);
     expect(companyQueriesPerDay('-3', 28)).toBe(0);
     expect(companyQueriesPerDay('abc', 28)).toBe(5);
+  });
+});
+
+describe('deadlineEndsAt (#47)', () => {
+  it('a date deadline ends at the end of that day in India', () => {
+    expect(deadlineEndsAt('2026-12-05').toISOString()).toBe('2026-12-05T18:29:59.999Z');
+  });
+  it('keeps full timestamps as given', () => {
+    expect(deadlineEndsAt('2026-12-05T10:00:00Z').toISOString()).toBe('2026-12-05T10:00:00.000Z');
   });
 });

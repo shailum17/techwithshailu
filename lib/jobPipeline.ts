@@ -143,6 +143,19 @@ export function todayInIndia(now: Date = new Date()): string {
   }).format(now);
 }
 
+/**
+ * When a deadline actually ends: a YYYY-MM-DD date is open through that
+ * whole day in India (23:59:59.999 IST), matching openDeadlineFilter().
+ * `new Date('2026-12-05')` would be midnight UTC = 05:30 IST, ~18.5 h
+ * early. Full timestamps are used as given.
+ */
+export function deadlineEndsAt(deadline: string | Date): Date {
+  if (typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+    return new Date(`${deadline}T23:59:59.999+05:30`);
+  }
+  return new Date(deadline);
+}
+
 /** PostgREST `or` filter: no deadline, or a deadline today or later (still open). */
 export function openDeadlineFilter(today: string = todayInIndia()): string {
   return `deadline.is.null,deadline.gte.${today}`;
