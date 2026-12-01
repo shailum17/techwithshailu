@@ -68,8 +68,21 @@ function stripTags(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** Longest line treated as a possible section heading. */
+const MAX_HEADING_CHARS = 60;
+const MAX_HEADING_WORDS = 8;
+
+/**
+ * Section label for a heading-like line, or '' for ordinary text.
+ * Only short lines that don't read as a sentence qualify, so a sentence
+ * that merely mentions "benefits" or "requirements" stays as content
+ * instead of being replaced by a heading (#33).
+ */
 function normalizeHeading(text: string): string {
   const clean = stripTags(text).trim().replace(/[:*]+$/, '').trim();
+  if (!clean || clean.length > MAX_HEADING_CHARS) return '';
+  if (/[.!?,;]$/.test(clean)) return '';
+  if (clean.split(/\s+/).length > MAX_HEADING_WORDS) return '';
   for (const [pattern, label] of SECTION_MAP) {
     if (pattern.test(clean)) return label;
   }
@@ -166,7 +179,7 @@ export function formatJobDescription(raw: string): string {
 
     const heading = normalizeHeading(line);
 
-    if (heading && line.length < 120) {
+    if (heading) {
       // Save current section if it has content
       if (current.items.length || current.paras.length || current.heading) {
         sections.push(current);
@@ -176,8 +189,9 @@ export function formatJobDescription(raw: string): string {
       // Could be a run-on "bullet" line separated by commas or semicolons
       // but only if it's inside a known list section
       const isListSection = /responsibilities|requirements|qualifications|process|duties/i.test(current.heading);
-      if (isListSection && /[;,]/.test(line) && !line.endsWith('.') && line.length < 200) {
-        const parts = line.split(/[;,]/).map(p => p.trim()).filter(p => p.length > 3);
+      // Split on ";" or ", " only — "₹1,50,000" must stay one item
+      if (isListSection && /;|,\s/.test(line) && !line.endsWith('.') && line.length < 200) {
+        const parts = line.split(/;\s*|,\s+/).map(p => p.trim()).filter(p => p.length > 3);
         if (parts.length >= 2) {
           current.items.push(...parts);
           continue;

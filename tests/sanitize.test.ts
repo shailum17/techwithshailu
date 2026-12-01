@@ -131,3 +131,37 @@ describe('formatJobDescription keeps content (#24)', () => {
     expect(formatJobDescription(once)).toBe(once);
   });
 });
+
+describe('formatJobDescription never drops sentences (#33)', () => {
+  const input =
+    '<p>We build payments software for India.</p>' +
+    '<p>You will get health benefits and free lunch.</p>' +
+    '<p>Candidates must meet all eligibility requirements set by the university.</p>' +
+    '<p>Stipend is ₹1,50,000 total.</p>';
+
+  it('keeps sentences that mention section keywords as text', () => {
+    const out = formatJobDescription(input);
+    expect(out).toContain('You will get health benefits and free lunch.');
+    expect(out).toContain('Candidates must meet all eligibility requirements set by the university.');
+    expect(out).not.toContain('<h2>Benefits</h2>');
+    expect(out).not.toContain('<h2>Requirements</h2>');
+  });
+
+  it('keeps the original order of plain paragraphs', () => {
+    const out = formatJobDescription(input);
+    expect(out.indexOf('payments')).toBeLessThan(out.indexOf('Stipend'));
+  });
+
+  it('still promotes real headings', () => {
+    const out = formatJobDescription('<p>Intro text here.</p><p>Key Responsibilities:</p><ul><li>Ship code</li></ul><p>Perks</p><ul><li>Laptop</li></ul>');
+    expect(out).toContain('<h2>Responsibilities</h2>');
+    expect(out).toContain('<h2>Benefits</h2>');
+    expect(out).toContain('<li>Ship code</li>');
+  });
+
+  it('does not split Indian-format numbers in list sections', () => {
+    const out = formatJobDescription('<p>Requirements</p><p>Stipend ₹1,50,000 per year for interns</p>');
+    expect(out).toContain('₹1,50,000');
+    expect(out).not.toContain('<li>50</li>');
+  });
+});
