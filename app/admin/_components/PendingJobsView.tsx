@@ -12,6 +12,8 @@ export interface PendingJob {
   id: string; title: string; company: string; location: string;
   type: string; salary: string | null; description: string;
   apply_link: string; source: string; fetched_at: string;
+  /** Registration deadline from the source (Unstop), YYYY-MM-DD or a timestamp. */
+  deadline?: string | null;
 }
 
 export interface EditDraft {
@@ -229,7 +231,9 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
       id: job.id, title: job.title ?? '', company: job.company ?? '',
       location: job.location ?? 'Remote', type: job.type ?? 'Internship',
       salary: job.salary ?? '', apply_link: job.apply_link ?? '',
-      description: job.description ?? '', tags: '', deadline: '', batch_year: '',
+      description: job.description ?? '', tags: '',
+      // Show the source's deadline so it can be checked/changed before publishing
+      deadline: job.deadline ? String(job.deadline).slice(0, 10) : '', batch_year: '',
       is_featured: false, // pending jobs start unfeatured — admin can check before publishing
     });
   }
@@ -241,7 +245,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
   }
 
   async function reject(jobId: string) {
-    if (!confirm('Reject and permanently delete this job?')) return;
+    if (!confirm('Reject this job? It won\'t be published, and the same listing won\'t be fetched again.')) return;
     const res = await fetch('/api/admin/jobs/reject', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jobId }),
