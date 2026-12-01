@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
       { status: 422 },
     );
   }
-  let coverUrl = '';
+  let coverUrl = '';   // '' = not given in the front-matter
   if (data.cover_url !== undefined && data.cover_url !== null && data.cover_url !== '') {
     const safe = safeHttpUrl(data.cover_url);
     if (!safe) return NextResponse.json({ error: 'cover_url must be an http(s) URL' }, { status: 422 });
@@ -118,8 +118,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Markdown parse error' }, { status: 422 });
   }
 
-  // ── 4. Normalise tags ───────────────────────────────────────
-  let tags: string[] = [];
+  // ── 4. Optional text fields: strings (YAML numbers are converted) ──
+  const text = (key: 'excerpt' | 'category' | 'read_time' | 'author', max: number): string | undefined | NextResponse => {
+    const v = data[key] as unknown;
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== 'string' && typeof v !== 'number') {
+      return NextResponse.json({ error: `${key} must be text` }, { status: 422 });
+    }
+    return String(v).trim().slice(0, max);
+  };
+  const excerpt  = text('excerpt', 2_000);
+  const category = text('category', 100);
+  const readTime = text('read_time', 50);
+  const author   = text('author', 100);
+  for (const v of [excerpt, category, readTime, author]) if (v instanceof NextResponse) return v;
+
+  // ── 5. Normalise tags ───────────────────────────────────────
+  let tags: string[] | undefined;
   if (Array.isArray(data.tags)) {
     tags = data.tags.map(t => String(t).trim()).filter(Boolean);
   } else if (typeof data.tags === 'string') {
@@ -129,37 +144,47 @@ export async function POST(req: NextRequest) {
   const isPublished = data.published === true;
   const now = new Date().toISOString();
 
-  // ── 5. Check if slug already exists ────────────────────────
-  const { data: existing } = await supabaseAdmin
+  // ── 6. Check if slug already exists ────────────────────────
+  const { data: existing, error: lookupError } = await supabaseAdmin
     .from('blogs')
     .select('id, published_at')
     .eq('slug', data.slug)
     .maybeSingle();
+  if (lookupError) {
+    console.error('[POST /api/admin/blogs/upload-md] slug lookup:', lookupError.message);
+    return NextResponse.json({ error: 'Database error' }, { status: 500 });
+  }
 
   const isUpdate = !!existing;
 
-  // ── 6. Upsert — try with optional cols, fall back without them ──
-  const basePayload: Record<string, unknown> = {
+  // ── 7. Upsert — try with optional cols, fall back without them ──
+  // On re-upload, fields the front-matter leaves out are not sent, so
+  // values set in the admin panel (cover image, excerpt, author, tags) are
+  // kept instead of being overwritten with blanks (#40). New posts get the
+  // defaults.
+  const optional = <T,>(value: T | undefined, fallback: T) =>
+    value !== undefined ? value : isUpdate ? undefined : fallback;
+  const basePayload: Record<string, unknown> = Object.fromEntries(Object.entries({
     title:        data.title.trim(),
     slug:         data.slug,
-    excerpt:      data.excerpt   ?? '',
+    excerpt:      optional(excerpt as string | undefined, ''),
     content:      html,
-    cover_url:    coverUrl,
-    author:       data.author    ?? 'Shailu',
-    tags,
+    cover_url:    optional(coverUrl || undefined, ''),
+    author:       optional(author as string | undefined, 'Shailu'),
+    tags:         optional(tags, [] as string[]),
     published:    isPublished,
     // Re-uploading an already-published post keeps its original date
     published_at: resolvePublishedAt(existing?.published_at, isPublished),
     updated_at:   now,
-  };
+  }).filter(([, v]) => v !== undefined));
 
   // category / read_time are added by
   // supabase/migrations/20261124000000_schema_sync.sql; the fallback below
   // keeps uploads working on databases where it hasn't been applied yet.
   const extendedPayload = {
     ...basePayload,
-    ...(data.category  !== undefined ? { category:  data.category  } : {}),
-    ...(data.read_time !== undefined ? { read_time: data.read_time } : {}),
+    ...(category !== undefined ? { category } : {}),
+    ...(readTime !== undefined ? { read_time: readTime } : {}),
   };
 
   let upserted: { id: string; slug: string; title: string; published: boolean } | null = null;
