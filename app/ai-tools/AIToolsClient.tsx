@@ -1,6 +1,6 @@
 'use client';
 
-import { toLogoDomain } from '@/lib/validate';
+import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
 import { useState, useRef } from 'react';
 import { motion, type Variants } from 'framer-motion';
 
@@ -12,6 +12,8 @@ export interface AiTool {
   category: string;
   url: string;
   logo?: string | null;
+  /** Icon uploaded in the admin panel; preferred over the favicon lookup. */
+  icon_url?: string | null;
   is_free: boolean;
   votes: number;
   is_featured?: boolean;
@@ -67,15 +69,21 @@ const categoryAvatarBg: Record<string, string> = {
 };
 
 /* ── ToolLogo ─────────────────────────────────────────────────── */
-function ToolLogo({ name, url, logo, avatarClass }: {
-  name: string; url: string; logo?: string | null; avatarClass: string;
+function ToolLogo({ name, url, logo, iconUrl, avatarClass }: {
+  name: string; url: string; logo?: string | null; iconUrl?: string | null; avatarClass: string;
 }) {
-  const [errored, setErrored] = useState(false);
+  // Candidates in order: the admin-uploaded icon, then the site's favicon,
+  // then initials. Each failed image moves on to the next.
   // logo is a domain ("x.ai"); older rows may hold a URL, so normalise both
   const domain = toLogoDomain(logo) ?? toLogoDomain(url) ?? '';
-  const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
+  const sources = [
+    safeHttpUrl(iconUrl),
+    domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64` : null,
+  ].filter((v): v is string => !!v);
+  const [failed, setFailed] = useState(0);
+  const faviconUrl = sources[failed];
 
-  if (!errored) {
+  if (faviconUrl) {
     return (
       // 40px favicon with an onError fallback; next/image would need every
       // tool's domain whitelisted and can't swap to the fallback the same way
@@ -87,7 +95,7 @@ function ToolLogo({ name, url, logo, avatarClass }: {
         height={40}
         className="w-10 h-10 rounded-xl object-contain flex-shrink-0 transition-transform duration-200 group-hover:scale-105"
         style={{ background: 'rgba(255,255,255,0.06)', padding: '4px' }}
-        onError={() => setErrored(true)}
+        onError={() => setFailed(n => n + 1)}
       />
     );
   }
@@ -201,7 +209,7 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
         {/* ── Header: logo + name + pricing badge ── */}
         <div className="flex items-start justify-between gap-2 mb-3">
           <div className="flex items-center gap-3 min-w-0">
-            <ToolLogo name={name} url={url} logo={logo} avatarClass={avatarClass} />
+            <ToolLogo name={name} url={url} logo={logo} iconUrl={tool.icon_url} avatarClass={avatarClass} />
             <div className="min-w-0">
               <p className="text-ink text-sm font-semibold font-poppins group-hover:text-lime
                             transition-colors truncate leading-tight">
