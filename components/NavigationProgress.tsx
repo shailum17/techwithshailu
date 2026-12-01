@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
+import { isInAppNavigation } from '@/lib/navigation';
 
 /**
  * Slim top-of-page progress bar (YouTube / GitHub style).
@@ -19,53 +20,60 @@ export default function NavigationProgress() {
   // Track the current route so we can detect a change
   const currentRoute = useRef(`${pathname}?${searchParams}`);
 
-  // Tick the bar forward while loading
-  const tickRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Every pending timer, so finishing cancels all of them (cancelling only
+  // the last one let earlier ticks move the bar backwards after 100%)
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Only refs and state setters inside, so these never change identity
+  const clearTimers = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  }, []);
 
-  function startProgress() {
+  const startProgress = useCallback(() => {
+    clearTimers();
     setLoading(true);
     setProgress(10);
 
     // Stagger incremental bumps: fast at first, slow as it approaches 90%
     const steps = [20, 40, 60, 75, 85, 92];
     steps.forEach((target, i) => {
-      tickRef.current = setTimeout(() => setProgress(target), (i + 1) * 220);
+      timers.current.push(setTimeout(() => setProgress(target), (i + 1) * 220));
     });
-  }
+  }, [clearTimers]);
 
-  function finishProgress() {
-    // Clear any pending ticks
-    if (tickRef.current) clearTimeout(tickRef.current);
+  const finishProgress = useCallback(() => {
+    clearTimers();
     setProgress(100);
     // Hide bar after the fill animation completes
-    setTimeout(() => {
+    timers.current.push(setTimeout(() => {
       setLoading(false);
       setProgress(0);
-    }, 400);
-  }
+    }, 400));
+  }, [clearTimers]);
+
+  useEffect(() => clearTimers, [clearTimers]);
 
   // Detect navigation start by intercepting link clicks
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      const target = (e.target as HTMLElement).closest('a');
-      if (!target) return;
-
-      const href = target.getAttribute('href');
-      if (!href) return;
-
-      // Only intercept same-origin, non-hash, non-external links
-      const isExternal = href.startsWith('http') || href.startsWith('//');
-      const isHash     = href.startsWith('#');
-      const isSameRoute = href === pathname || href === currentRoute.current;
-
-      if (!isExternal && !isHash && !isSameRoute) {
-        startProgress();
-      }
+      const link = (e.target as HTMLElement | null)?.closest?.('a');
+      if (!link) return;
+      // Only clicks that navigate this tab within the site; a Ctrl/Cmd-click
+      // (new tab), target=_blank, download or mailto: never changes this
+      // page's route, so the bar would stay stuck (#48)
+      const inApp = isInAppNavigation({
+        href:     link.getAttribute('href'),
+        target:   link.getAttribute('target') ?? '',
+        download: link.hasAttribute('download'),
+        button:   e.button,
+        metaKey:  e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey,
+      }, window.location.href);
+      if (inApp) startProgress();
     }
 
     document.addEventListener('click', handleClick);
     return () => document.removeEventListener('click', handleClick);
-  }, [pathname]);
+  }, [startProgress]);
 
   // Detect navigation completion (pathname changed → new page rendered)
   useEffect(() => {
@@ -74,7 +82,7 @@ export default function NavigationProgress() {
       currentRoute.current = newRoute;
       finishProgress();
     }
-  }, [pathname, searchParams]);
+  }, [pathname, searchParams, finishProgress]);
 
   return (
     <AnimatePresence>
