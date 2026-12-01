@@ -78,7 +78,8 @@ export async function checkAdminKey(req: NextRequest, provided: string): Promise
  *
  * Security properties:
  *  - Timing-safe comparisons.
- *  - Failed attempts are rate-limited (20 / minute per IP, shared across
+ *  - Failed attempts (a wrong key or an invalid session cookie; not requests
+ *    with no credentials at all) are rate-limited (20 / minute per IP, shared across
  *    serverless instances via lib/sharedRateLimit.ts), and every admin-key
  *    comparison is also counted up front (60 / minute) so parallel bursts
  *    can't exceed the limit. Cookie sessions are never counted, so a busy
@@ -103,7 +104,13 @@ export async function checkAdminAuth(req: NextRequest): Promise<NextResponse | n
 
   // ── 3. Session cookie ──────────────────────────────────────────────────────
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
-  if (token && verifySessionToken(token, secret, Date.now(), await getSessionEpoch())) {
+  if (!token) {
+    // No credentials at all (e.g. /admin checking for a session on page
+    // load). Nothing was guessed, so it isn't counted as a failed attempt —
+    // otherwise reloading the logged-out page locked the admin out (#36).
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (verifySessionToken(token, secret, Date.now(), await getSessionEpoch())) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && isCrossOrigin(req)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
