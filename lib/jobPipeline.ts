@@ -111,6 +111,20 @@ export function formatInrRange(min: number, max: number | null | undefined, suff
   return max && max !== min ? `${formatInr(min)}–${formatInr(max)}${suffix}` : `${formatInr(min)}${suffix}`;
 }
 
+/** Company-specific JSearch queries per scheduled run when not configured. */
+export const DEFAULT_COMPANY_QUERIES_PER_DAY = 5;
+
+/**
+ * RAPIDAPI_COMPANY_QUERIES_PER_DAY as an integer in [0, max]. Each scheduled
+ * run costs 4 base JSearch requests plus this many, so the default (5)
+ * uses about 270 requests a month — lower it on a small RapidAPI plan.
+ */
+export function companyQueriesPerDay(raw: string | undefined, max: number): number {
+  if (raw === undefined || raw.trim() === '') return Math.min(DEFAULT_COMPANY_QUERIES_PER_DAY, max);
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : Math.min(DEFAULT_COMPANY_QUERIES_PER_DAY, max);
+}
+
 /** Splits an array into chunks of at most `size` items. */
 export function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];

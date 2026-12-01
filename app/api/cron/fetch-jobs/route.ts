@@ -27,7 +27,7 @@ import { SITE_URL } from '@/lib/site';
 import { fetchWithTimeout } from '@/lib/http';
 import { getAutoFetchEnabled } from '@/lib/settings';
 import {
-  applyFetchFilters, chunk, dedupeKey, formatInrRange, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
+  applyFetchFilters, chunk, companyQueriesPerDay, dedupeKey, formatInrRange, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
 } from '@/lib/jobPipeline';
 
 export const dynamic  = 'force-dynamic';
@@ -415,11 +415,12 @@ async function fetchRapidAPI(
     `${query} site:linkedin.com`,       // LinkedIn Jobs
   ];
 
-  // ── Company queries — rotate 5 per day (covers all 28 companies weekly) ──
+  // ── Company queries — rotate RAPIDAPI_COMPANY_QUERIES_PER_DAY a day
+  //    (default 5: all 28 companies in about 6 days; 0 turns them off) ──
   const dayIdx   = Math.floor(Date.now() / 86_400_000);
-  const batchSz  = 5;
-  const start    = (dayIdx * batchSz) % COMPANY_QUERIES.length;
-  const todaySet = [
+  const batchSz  = companyQueriesPerDay(process.env.RAPIDAPI_COMPANY_QUERIES_PER_DAY, COMPANY_QUERIES.length);
+  const start    = batchSz ? (dayIdx * batchSz) % COMPANY_QUERIES.length : 0;
+  const todaySet = batchSz === 0 ? [] : [
     ...COMPANY_QUERIES.slice(start, start + batchSz),
     ...COMPANY_QUERIES.slice(0, Math.max(0, (start + batchSz) - COMPANY_QUERIES.length)),
   ];

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  formatInr, formatInrRange, pgrstInList,
+  companyQueriesPerDay, formatInr, formatInrRange, pgrstInList,
   normalizeJobType, parseFetchFilters, applyFetchFilters, jsearchDatePosted,
 } from '@/lib/jobPipeline';
 
@@ -100,5 +100,17 @@ describe('formatInr (#41)', () => {
     expect(formatInrRange(10_000, 15_000, '/mo')).toBe('₹10k–₹15k/mo');
     expect(formatInrRange(250, 250, '/hr')).toBe('₹250/hr');
     expect(formatInrRange(600_000, null, ' PA')).toBe('₹6L PA');
+  });
+});
+
+describe('companyQueriesPerDay (#44)', () => {
+  it('defaults to 5 and clamps to [0, max]', () => {
+    expect(companyQueriesPerDay(undefined, 28)).toBe(5);
+    expect(companyQueriesPerDay('', 28)).toBe(5);
+    expect(companyQueriesPerDay('0', 28)).toBe(0);
+    expect(companyQueriesPerDay('2', 28)).toBe(2);
+    expect(companyQueriesPerDay('99', 28)).toBe(28);
+    expect(companyQueriesPerDay('-3', 28)).toBe(0);
+    expect(companyQueriesPerDay('abc', 28)).toBe(5);
   });
 });
