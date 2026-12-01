@@ -24,12 +24,19 @@ export const SEARCH_PRESETS = [
   'UI UX designer internship india',
 ];
 
+/**
+ * proOnly: Vercel's free Hobby plan only allows cron jobs that run at most
+ * once a day; a more frequent schedule fails the deploy (#57).
+ */
 export const SCHEDULE_OPTIONS = [
-  { label: 'Once a day',     cron: '0 7 * * *',    desc: 'Runs at 7:00 AM UTC' },
-  { label: 'Twice a day',    cron: '0 7,19 * * *',  desc: 'Runs at 7 AM & 7 PM UTC' },
-  { label: 'Every 6 hours',  cron: '0 */6 * * *',   desc: 'Runs 4× a day' },
-  { label: 'Custom cron',    cron: 'custom',         desc: 'Set your own cron expression' },
+  { label: 'Once a day',     cron: '0 7 * * *',    desc: 'Pick the hour below',        proOnly: false },
+  { label: 'Twice a day',    cron: '0 7,19 * * *',  desc: '7 AM & 7 PM UTC · Vercel Pro', proOnly: true },
+  { label: 'Every 6 hours',  cron: '0 */6 * * *',   desc: '4× a day · Vercel Pro',       proOnly: true },
+  { label: 'Custom cron',    cron: 'custom',         desc: 'Set your own cron expression', proOnly: false },
 ];
+
+/** A once-a-day schedule at any hour ("0 H * * *"). */
+const DAILY_RE = /^0 \d{1,2} \* \* \*$/;
 
 export interface RunLog {
   id?:                string;
@@ -122,6 +129,12 @@ export function AutomationView() {
   }, []);
 
   const isCustomCron = schedPreset === 'custom';
+  const isDaily      = DAILY_RE.test(schedPreset);
+  // "Once a day" stays selected whatever hour is picked (it used to match
+  // only 07:00, so choosing another hour hid the hour picker)
+  const isSelected   = (opt: (typeof SCHEDULE_OPTIONS)[number]) =>
+    opt.cron === '0 7 * * *' ? isDaily : schedPreset === opt.cron;
+  const needsPro     = SCHEDULE_OPTIONS.some(o => o.proOnly && isSelected(o));
   const activeCron   = isCustomCron ? customCron : schedPreset;
 
   function nextRunLabel(cron: string) {
@@ -514,16 +527,17 @@ export function AutomationView() {
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 16 }}>
             {SCHEDULE_OPTIONS.map(opt => (
-              <button key={opt.cron} onClick={() => setSchedPreset(opt.cron)}
+              <button key={opt.cron}
+                onClick={() => setSchedPreset(opt.cron === '0 7 * * *' ? `0 ${parseInt(schedHour, 10)} * * *` : opt.cron)}
                 style={{
-                  background: schedPreset === opt.cron ? 'rgba(155,127,232,0.1)' : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${schedPreset === opt.cron ? 'rgba(155,127,232,0.35)' : 'rgba(255,255,255,0.07)'}`,
+                  background: isSelected(opt) ? 'rgba(155,127,232,0.1)' : 'rgba(255,255,255,0.03)',
+                  border: `1px solid ${isSelected(opt) ? 'rgba(155,127,232,0.35)' : 'rgba(255,255,255,0.07)'}`,
                   borderRadius: 10, padding: '10px 14px', cursor: 'pointer',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   fontFamily: 'var(--font-outfit)', transition: 'all 0.15s',
                 }}>
-                <span style={{ color: schedPreset === opt.cron ? '#9B7FE8' : 'rgba(255,255,255,0.6)',
-                                fontSize: 13, fontWeight: schedPreset === opt.cron ? 600 : 400 }}>
+                <span style={{ color: isSelected(opt) ? '#9B7FE8' : 'rgba(255,255,255,0.6)',
+                                fontSize: 13, fontWeight: isSelected(opt) ? 600 : 400 }}>
                   {opt.label}
                 </span>
                 <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: 11 }}>{opt.desc}</span>
@@ -546,7 +560,14 @@ export function AutomationView() {
           )}
 
           {/* Hour picker */}
-          {!isCustomCron && schedPreset === '0 7 * * *' && (
+          {(needsPro || isCustomCron) && (
+            <p role="note" style={{ color: '#FBBF24', fontSize: 11, lineHeight: 1.6, marginBottom: 14 }}>
+              Vercel&apos;s free Hobby plan runs cron jobs at most once a day. A schedule that runs more
+              often needs a Pro plan, otherwise the deploy fails.
+            </p>
+          )}
+
+          {!isCustomCron && isDaily && (
             <div style={{ marginBottom: 14 }}>
               <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 11, fontWeight: 600,
                           letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
