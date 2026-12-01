@@ -74,4 +74,31 @@ describe('POST /api/admin/blogs/upload-md', () => {
   it('returns 422 for malformed YAML', async () => {
     expect((await upload('---\ntitle: [unclosed\n---\nbody')).status).toBe(422);
   });
+
+  it('re-upload keeps fields the front-matter leaves out (#40)', async () => {
+    db.queue(
+      { data: { id: '1', published_at: '2026-01-01T00:00:00Z' }, error: null },   // existing post
+      { data: { id: '1', slug: 'my-post', title: 'T2', published: true }, error: null },
+    );
+    const res = await upload(md('title: T2\nslug: my-post\npublished: true'));
+    expect(res.status).toBe(200);
+    const payload = db.of('upsert')[0].args[0] as Record<string, unknown>;
+    for (const key of ['cover_url', 'excerpt', 'author', 'tags']) expect(payload).not.toHaveProperty(key);
+    expect(payload).toMatchObject({ title: 'T2', published_at: '2026-01-01T00:00:00Z' });
+  });
+
+  it('new posts still get defaults, and given fields are written', async () => {
+    db.queue(
+      { data: null, error: null },
+      { data: { id: '2', slug: 'new-post', title: 'N', published: false }, error: null },
+    );
+    await upload(md('title: N\nslug: new-post\nread_time: 5\ntags: a, b'));
+    const payload = db.of('upsert')[0].args[0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ excerpt: '', cover_url: '', author: 'Shailu', tags: ['a', 'b'], read_time: '5' });
+  });
+
+  it('rejects non-text optional fields', async () => {
+    db.queue({ data: null, error: null });
+    expect((await upload(md('title: T\nslug: ok\nauthor:\n  name: x'))).status).toBe(422);
+  });
 });

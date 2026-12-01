@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BOOKMARKS_KEY, readIdSet, setIdInSet } from '@/lib/localIdSet';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { safeHttpUrl } from '@/lib/validate';
 import { compareByDeadline } from '@/lib/jobPipeline';
+import { batchYearOptions, filterJobs, matchesBatch, matchesLocation } from '@/lib/jobFilters';
 
 export interface Job {
   id: string;
@@ -21,38 +23,12 @@ export interface Job {
   created_at?: string;
   apply_link?: string;
   source?: string;
-  logo_domain?: string;
   logo_url?: string;
 }
 
 const LOCATIONS   = ['Remote', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Noida', 'Delhi'];
-const BATCH_YEARS = ['2025', '2026', '2027', '2028+'];
+const BATCH_YEARS = batchYearOptions();
 const JOB_TYPES   = ['Job', 'Internship', 'Full-time'];
-
-/* ─── #5 Card skeleton ─────────────────────────────────────── */
-function JobCardSkeleton() {
-  return (
-    <div className="bg-[#0E0E0E] border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
-      <div className="flex items-start gap-3">
-        <div className="skeleton-dark w-10 h-10 rounded-xl flex-shrink-0" />
-        <div className="flex-1 space-y-2">
-          <div className="skeleton-dark h-4 w-3/4 rounded" />
-          <div className="skeleton-dark h-3 w-1/2 rounded" />
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <div className="skeleton-dark h-5 w-16 rounded-full" />
-        <div className="skeleton-dark h-5 w-20 rounded-full" />
-      </div>
-      <div className="skeleton-dark h-3 w-1/3 rounded" />
-      <div className="border-t border-white/10 pt-3 flex gap-2">
-        <div className="skeleton-dark h-5 w-12 rounded-md" />
-        <div className="skeleton-dark h-5 w-14 rounded-md" />
-        <div className="skeleton-dark h-5 w-10 rounded-md" />
-      </div>
-    </div>
-  );
-}
 
 /* ─── #4 Custom lime checkbox ──────────────────────────────── */
 function LimeCheckbox({
@@ -215,7 +191,14 @@ function CompanyAvatar({ logoUrl, company }: { logoUrl?: string; company: string
 
 /* ─── Job card ─────────────────────────────────────────────── */
 function JobCard({ job }: { job: Job }) {
+  // Saved in this browser (localStorage), read after mount (#51)
   const [bookmarked, setBookmarked] = useState(false);
+  useEffect(() => { setBookmarked(readIdSet(BOOKMARKS_KEY).has(job.id)); }, [job.id]);
+  const toggleBookmark = () => {
+    const next = !bookmarked;
+    setBookmarked(next);
+    setIdInSet(BOOKMARKS_KEY, job.id, next);
+  };
   const jobIsNew = job.createdAt
     ? Date.now() - new Date(job.createdAt).getTime() < 24 * 3600 * 1000
     : false;
@@ -248,12 +231,13 @@ function JobCard({ job }: { job: Job }) {
 
       {/* Bookmark */}
       <button
-        onClick={e => { e.preventDefault(); e.stopPropagation(); setBookmarked(!bookmarked); }}
+        onClick={e => { e.preventDefault(); e.stopPropagation(); toggleBookmark(); }}
         className="absolute top-3.5 right-3.5 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-150"
         style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
         onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(168,230,61,0.35)')}
         onMouseLeave={e => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
         aria-label="Bookmark"
+        aria-pressed={bookmarked}
       >
         <svg className={`w-3.5 h-3.5 transition-colors ${bookmarked ? 'text-lime' : 'text-white/30 group-hover:text-white/60'}`}
              fill={bookmarked ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -463,7 +447,7 @@ function FiltersPanel({
             checked={locations.includes(l)}
             onChange={() => toggleLoc(l)}
             label={l}
-            count={base.filter(j => j.location.includes(l)).length}
+            count={base.filter(j => matchesLocation(j.location, l)).length}
           />
         ))}
         <button onClick={() => setShowMore(!showMore)}
@@ -487,7 +471,7 @@ function FiltersPanel({
             checked={batchYears.includes(y)}
             onChange={() => toggleBatch(y)}
             label={y}
-            count={base.filter(j => j.batch_year && String(j.batch_year) === y).length}
+            count={base.filter(j => matchesBatch(j.batch_year, y)).length}
           />
         ))}
       </div>
@@ -517,7 +501,6 @@ export default function JobsClient({ initialJobs, initialParams }: {
   const [jobType,    setJobType]    = useState(initialParams.type || '');
   const [sort,       setSort]       = useState(initialParams.sort || 'newest');
   const [showMore,   setShowMore]   = useState(false);
-  const [loading,    setLoading]    = useState(false);
 
   /* ─── #8 Mobile filter drawer state ─── */
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -526,18 +509,10 @@ export default function JobsClient({ initialJobs, initialParams }: {
   const toggleBatch = (y: string) => setBatchYears(p => p.includes(y) ? p.filter(x => x !== y) : [...p, y]);
   const clearAll    = () => { setQ(''); setLocations([]); setBatchYears([]); setJobType(''); };
 
-  /* Simulate loading when filters change */
-  const handleFilterChange = (fn: () => void) => {
-    setLoading(true);
-    fn();
-    setTimeout(() => setLoading(false), 400);
-  };
 
-  const jobs = base
-    .filter(j => !q || j.title.toLowerCase().includes(q.toLowerCase()) || j.company.toLowerCase().includes(q.toLowerCase()))
-    .filter(j => locations.length === 0 || locations.some(l => j.location.toLowerCase().includes(l.toLowerCase())))
-    .filter(j => batchYears.length === 0 || (j.batch_year && batchYears.includes(String(j.batch_year))))
-    .filter(j => !jobType || j.type === jobType)
+  // base holds every open job; URL params only seed the filter state, so
+  // changing or clearing a filter always works on the full list (#35)
+  const jobs = filterJobs(base, { q, locations, batchYears, jobType })
     .sort((a, b) => sort === 'deadline'
       ? compareByDeadline(a, b)   // undated jobs last
       : (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -553,15 +528,15 @@ export default function JobsClient({ initialJobs, initialParams }: {
   };
 
   const filterProps = {
-    q, setQ: (v: string) => handleFilterChange(() => setQ(v)),
+    q, setQ,
     locations,
-    toggleLoc: (v: string) => handleFilterChange(() => toggleLoc(v)),
-    setLocations: (v: string[]) => handleFilterChange(() => setLocations(v)),
+    toggleLoc,
+    setLocations,
     batchYears,
-    toggleBatch: (v: string) => handleFilterChange(() => toggleBatch(v)),
-    setBatchYears: (v: string[]) => handleFilterChange(() => setBatchYears(v)),
+    toggleBatch,
+    setBatchYears,
     jobType,
-    setJobType: (v: string) => handleFilterChange(() => setJobType(v)),
+    setJobType,
     showMore, setShowMore, clearAll, base,
   };
 
@@ -640,21 +615,13 @@ export default function JobsClient({ initialJobs, initialParams }: {
               </select>
             </div>
 
-            {/* Skeleton or real grid */}
+            {/* Results. The grid keeps one key, so typing in search or changing a
+                filter no longer re-mounts every card and replays the whole
+                stagger animation; only cards entering the list animate (#52). */}
             <AnimatePresence mode="wait">
-              {loading ? (
+              {jobs.length > 0 ? (
                 <motion.div
-                  key="skeleton"
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
-                >
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <JobCardSkeleton key={i} />
-                  ))}
-                </motion.div>
-              ) : jobs.length > 0 ? (
-                <motion.div
-                  key={`${q}-${locations.join()}-${batchYears.join()}-${jobType}-${sort}`}
+                  key="results"
                   variants={containerVariants}
                   initial="hidden"
                   animate="visible"

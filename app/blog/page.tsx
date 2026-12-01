@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   description: 'Articles on tech jobs, interview prep, AI tools and study strategies for CS students in India.',
 };
 
+// Without this the page has no dynamic inputs, so Next prerenders it once at
+// build time and new posts never appear until the next deploy.
+export const revalidate = 60;
+
 type BlogPost = BlogSummaryRow;
 
 const categoryColor: Record<string, string> = {

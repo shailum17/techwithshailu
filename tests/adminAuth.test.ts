@@ -75,4 +75,25 @@ describe('checkAdminAuth', () => {
     expect(statuses.slice(0, 20).every(s => s === 401)).toBe(true);
     expect(statuses[20]).toBe(429);
   });
+
+  it('does not count requests without any credentials as failed attempts (#36)', async () => {
+    const ip = { 'x-forwarded-for': '192.168.77.7' };
+    for (let i = 0; i < 30; i++) {
+      expect((await checkAdminAuth(new NextRequest('http://localhost/api/admin/verify', { headers: ip })))?.status).toBe(401);
+    }
+    // Same IP can still log in with the right key
+    const ok = await checkAdminAuth(new NextRequest('http://localhost/api/admin/x', {
+      headers: { ...ip, 'x-admin-key': process.env.ADMIN_SECRET! },
+    }));
+    expect(ok).toBeNull();
+  });
+
+  it('still counts invalid session cookies as failed attempts', async () => {
+    const headers = { 'x-forwarded-for': '192.168.77.8', cookie: 'tws_admin_session=1.0.forged' };
+    const statuses: (number | undefined)[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push((await checkAdminAuth(new NextRequest('http://localhost/api/admin/x', { headers })))?.status);
+    }
+    expect(statuses[20]).toBe(429);
+  });
 });

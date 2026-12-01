@@ -25,3 +25,13 @@ export interface RoadmapCategory {
   tags?: string[];
   proTip?: { text: string; linkLabel?: string; linkUrl?: string };
 }
+
+/**
+ * Roadmaps that have a real flowchart page. Others render a "coming soon"
+ * page, which isn't worth listing in the sitemap.
+ */
+export const ROADMAPS_WITH_CHART = ['frontend', 'dsa'] as const;
+
+export function hasRoadmapChart(id: string): boolean {
+  return (ROADMAPS_WITH_CHART as readonly string[]).includes(id);
+}

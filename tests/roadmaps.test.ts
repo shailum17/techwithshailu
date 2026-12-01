@@ -40,4 +40,14 @@ describe('lib/roadmaps (#21)', () => {
     expect(cat?.nodeResources?.n1.yt.map(l => l.label)).toEqual(['ok']);
     expect(cat?.nodeResources?.n1.web.map(l => l.label)).toEqual(['mdn']);
   });
+
+  it('keeps nodes that only have web links (#54)', async () => {
+    db.queue({ data: row('web', {
+      n1: { title: 'Docs only', web: [{ label: 'mdn', url: 'https://developer.mozilla.org' }] },
+      n2: { title: 'No links' },
+    }), error: null });
+    const cat = await getRoadmapCategory('web');
+    expect(Object.keys(cat?.nodeResources ?? {})).toEqual(['n1']);
+    expect(cat?.nodeResources?.n1).toEqual({ title: 'Docs only', yt: [], web: [{ label: 'mdn', url: 'https://developer.mozilla.org/' }] });
+  });
 });

@@ -147,6 +147,31 @@ function checkUrl(b: Body, key: string, { required = false } = {}): string | nul
   return null;
 }
 
+const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+/**
+ * Hostname for a logo/favicon lookup: accepts a bare domain ("x.ai") or an
+ * http(s) URL ("https://x.ai/path" → "x.ai"). Returns null otherwise.
+ */
+export function toLogoDomain(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim();
+  if (!v) return null;
+  const host = /^https?:\/\//i.test(v) ? safeHttpUrl(v) && new URL(v).hostname : v;
+  return host && HOSTNAME_RE.test(host) ? host.toLowerCase() : null;
+}
+
+/** Optional logo domain: '' / null clear it; a domain or URL is stored as the hostname. */
+function checkLogoDomain(b: Body, key: string): string | null {
+  const v = b[key];
+  if (v === undefined) return null;
+  if (v === '' || v === null) { b[key] = null; return null; }
+  const host = toLogoDomain(v);
+  if (!host) return `${key} must be a domain such as example.com`;
+  b[key] = host;
+  return null;
+}
+
 function checkTags(b: Body): string | null {
   const v = b.tags;
   if (v === undefined || v === null) return null;
@@ -223,7 +248,8 @@ export function validateTool(input: Body, partial = false): Checked {
     checkString(b, 'category', { max: 100 }),
     checkUrl(b, 'url', { required: !partial || 'url' in b }),
     checkUrl(b, 'icon_url'),
-    checkUrl(b, 'logo'),
+    // tools.logo is a domain used for the favicon lookup (seed data: 'x.ai')
+    checkLogoDomain(b, 'logo'),
     checkBool(b, 'is_free'),
     checkBool(b, 'is_featured'),
     checkInt(b, 'votes', 0, 10_000_000, { nullable: false }),

@@ -12,17 +12,17 @@ interface JobDetail {
   id: string; title: string; company: string; location: string; type: string;
   salary?: string; batch_year?: number; deadline?: string; description: string;
   apply_link: string; tags?: string[]; created_at?: string; createdAt?: string;
-  logo_domain?: string; logo_url?: string; banner_url?: string;
+  logo_url?: string; banner_url?: string;
 }
 
 /* ── Company logo ─────────────────────────────────────────── */
 function CompanyLogo({
-  logoUrl, domain, company, size = 56,
+  logoUrl, company, size = 56,
 }: {
-  logoUrl?: string; domain?: string; company: string; size?: number;
+  logoUrl?: string; company: string; size?: number;
 }) {
   const initials = company.slice(0, 2).toUpperCase();
-  const imgSrc   = logoUrl || (domain ? `https://logo.clearbit.com/${domain}` : null);
+  const imgSrc   = safeHttpUrl(logoUrl);
 
   if (imgSrc) {
     return (
@@ -67,6 +67,10 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
   if (!job) notFound();
   // Only render absolute http(s) apply links (third-party data is untrusted)
   const applyHref = safeHttpUrl(job.apply_link) ?? '#';
+  // Quoted CSS string: an unquoted url(...) broke on valid URLs containing
+  // parentheses or quotes (#42). safeHttpUrl also guards pre-validation rows.
+  const bannerUrl = safeHttpUrl(job.banner_url);
+  const bannerCss = bannerUrl ? `url(${JSON.stringify(bannerUrl)}) center/cover no-repeat` : null;
 
   const deadline      = job.deadline ? new Date(job.deadline) : null;
   const rawDate       = job.created_at ?? job.createdAt;
@@ -100,15 +104,14 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         className="w-full relative overflow-hidden"
         style={{
           height: 220,
-          background: job.banner_url
-            ? `url(${job.banner_url}) center/cover no-repeat`
-            : 'linear-gradient(135deg,#0F0F0F 0%,#161616 50%,#0F0F0F 100%)',
+          background: bannerCss
+            ?? 'linear-gradient(135deg,#0F0F0F 0%,#161616 50%,#0F0F0F 100%)',
           borderBottom: '1px solid rgba(255,255,255,0.07)',
         }}
       >
-        {job.banner_url && <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />}
+        {bannerCss && <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />}
         {/* decorative grid lines when no banner */}
-        {!job.banner_url && (
+        {!bannerCss && (
           <div className="absolute inset-0 opacity-20 pointer-events-none"
                style={{ backgroundImage: 'linear-gradient(rgba(168,230,61,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(168,230,61,0.07) 1px,transparent 1px)', backgroundSize: '48px 48px' }} />
         )}
@@ -123,7 +126,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         {/* Identity bar — overlaps banner */}
         <div className="relative -mt-12 mb-6 flex items-end gap-4">
           <div className="ring-4 ring-[#080808] rounded-2xl flex-shrink-0">
-            <CompanyLogo logoUrl={job.logo_url} domain={job.logo_domain} company={job.company} size={72} />
+            <CompanyLogo logoUrl={job.logo_url} company={job.company} size={72} />
           </div>
           <div className="pb-1">
             <h1 className="font-poppins font-bold text-xl md:text-2xl text-white leading-tight">

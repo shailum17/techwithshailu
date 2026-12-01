@@ -27,7 +27,7 @@ import { SITE_URL } from '@/lib/site';
 import { fetchWithTimeout } from '@/lib/http';
 import { getAutoFetchEnabled } from '@/lib/settings';
 import {
-  applyFetchFilters, chunk, dedupeKey, jsearchDatePosted, normalizeJobType, parseFetchFilters, todayInIndia,
+  applyFetchFilters, chunk, companyQueriesPerDay, dedupeKey, formatInrRange, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
 } from '@/lib/jobPipeline';
 
 export const dynamic  = 'force-dynamic';
@@ -178,11 +178,7 @@ async function fetchUnstop(query: string): Promise<Job[]> {
       if (stipend?.min) {
         const unit = (stipend.unit ?? '').toLowerCase().includes('month') ? '/mo' :
                      (stipend.unit ?? '').toLowerCase().includes('year')  ? ' PA' : '';
-        if (stipend.max && stipend.max !== stipend.min) {
-          salary = `₹${(stipend.min / 1000).toFixed(0)}k–₹${(stipend.max / 1000).toFixed(0)}k${unit}`;
-        } else {
-          salary = `₹${(stipend.min / 1000).toFixed(0)}k${unit}`;
-        }
+        salary = formatInrRange(Number(stipend.min), stipend.max ? Number(stipend.max) : null, unit);
       } else if (i.salary) {
         salary = i.salary; // plain string fallback
       }
@@ -258,14 +254,7 @@ async function fetchAdzuna(query: string, maxDays = 30): Promise<Job[]> {
         const min = Number(j.salary_min);
         const max = j.salary_max ? Number(j.salary_max) : null;
         // Adzuna India returns annual INR values
-        const fmtInr = (v: number) => v >= 100000
-          ? `₹${(v / 100000).toFixed(1).replace(/\.0$/, '')}L`
-          : v >= 1000
-          ? `₹${(v / 1000).toFixed(0)}k`
-          : `₹${v}`;
-        salary = (max && max !== min)
-          ? `${fmtInr(min)}–${fmtInr(max)} PA`
-          : `${fmtInr(min)} PA`;
+        salary = formatInrRange(min, max, ' PA');
       }
       // Fallback: extract from description text
       if (!salary) salary = extractSalaryFromText(j.description ?? '');
@@ -378,13 +367,7 @@ async function fetchOneRapidQuery(query: string, key: string, datePosted: string
                           : '';
 
         if (currency === 'INR') {
-          // Convert to lakhs if ≥ 1L
-          const fmtInr = (v: number) => v >= 100000
-            ? `₹${(v / 100000).toFixed(1).replace(/\.0$/, '')}L`
-            : `₹${(v / 1000).toFixed(0)}k`;
-          salary = max && max !== min
-            ? `${fmtInr(min)}–${fmtInr(max)}${periodLabel}`
-            : `${fmtInr(min)}${periodLabel}`;
+          salary = formatInrRange(min, max, periodLabel);
         } else {
           // USD or other — show as-is with currency symbol
           const sym = currency === 'USD' ? '$' : currency + ' ';
@@ -432,11 +415,12 @@ async function fetchRapidAPI(
     `${query} site:linkedin.com`,       // LinkedIn Jobs
   ];
 
-  // ── Company queries — rotate 5 per day (covers all 28 companies weekly) ──
+  // ── Company queries — rotate RAPIDAPI_COMPANY_QUERIES_PER_DAY a day
+  //    (default 5: all 28 companies in about 6 days; 0 turns them off) ──
   const dayIdx   = Math.floor(Date.now() / 86_400_000);
-  const batchSz  = 5;
-  const start    = (dayIdx * batchSz) % COMPANY_QUERIES.length;
-  const todaySet = [
+  const batchSz  = companyQueriesPerDay(process.env.RAPIDAPI_COMPANY_QUERIES_PER_DAY, COMPANY_QUERIES.length);
+  const start    = batchSz ? (dayIdx * batchSz) % COMPANY_QUERIES.length : 0;
+  const todaySet = batchSz === 0 ? [] : [
     ...COMPANY_QUERIES.slice(start, start + batchSz),
     ...COMPANY_QUERIES.slice(0, Math.max(0, (start + batchSz) - COMPANY_QUERIES.length)),
   ];
@@ -478,7 +462,7 @@ async function findExistingKeys(jobs: Job[]): Promise<{ keys: Set<string>; error
   for (const table of ['pending_jobs', 'jobs'] as const) {
     let byKey = true;
     for (const batch of chunk(wanted, 50)) {
-      const { data, error } = await supabaseAdmin.from(table).select('dedupe_key').in('dedupe_key', batch);
+      const { data, error } = await supabaseAdmin.from(table).select('dedupe_key').filter('dedupe_key', 'in', pgrstInList(batch));
       if (error && isMissingColumnError(error)) { byKey = false; break; }
       if (error) return { keys, error: `check ${table}: ${error.message}` };
       for (const row of data ?? []) if (row.dedupe_key) keys.add(String(row.dedupe_key));
@@ -487,7 +471,7 @@ async function findExistingKeys(jobs: Job[]): Promise<{ keys: Set<string>; error
 
     // Legacy path (migration not applied): exact title match, normalised compare
     for (const batch of chunk(titles, 50)) {
-      const { data, error } = await supabaseAdmin.from(table).select('title, company').in('title', batch);
+      const { data, error } = await supabaseAdmin.from(table).select('title, company').filter('title', 'in', pgrstInList(batch));
       if (error) return { keys, error: `check ${table}: ${error.message}` };
       for (const row of data ?? []) keys.add(dedupeKey(row.title ?? '', row.company ?? ''));
     }

@@ -84,6 +84,47 @@ export function dedupeKey(title: string, company: string): string {
   return `${norm(title, 60)}||${norm(company, 40)}`;
 }
 
+/**
+ * PostgREST `in.(...)` list for free-text values. Every value is
+ * double-quoted with `\` and `"` backslash-escaped. supabase-js `.in()`
+ * quotes values containing `,` or `()` but does not escape quotes inside
+ * them, so one job title like `SDE (Backend) "Remote"` made the whole
+ * filter unparseable. Use with `.filter(column, 'in', pgrstInList(values))`.
+ */
+export function pgrstInList(values: readonly string[]): string {
+  return `(${values.map(v => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`;
+}
+
+/**
+ * Short rupee amount for job cards: lakhs from 1,00,000 (₹6L, ₹4.5L),
+ * thousands from 1,000 (₹15k), plain rupees below that (₹500, e.g. hourly).
+ */
+export function formatInr(v: number): string {
+  if (!Number.isFinite(v) || v < 0) return '';
+  if (v >= 100_000) return `₹${(v / 100_000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (v >= 1_000)   return `₹${(v / 1_000).toFixed(0)}k`;
+  return `₹${Math.round(v)}`;
+}
+
+/** "₹15k–₹20k/mo" style range; one value when min = max or max is missing. */
+export function formatInrRange(min: number, max: number | null | undefined, suffix = ''): string {
+  return max && max !== min ? `${formatInr(min)}–${formatInr(max)}${suffix}` : `${formatInr(min)}${suffix}`;
+}
+
+/** Company-specific JSearch queries per scheduled run when not configured. */
+export const DEFAULT_COMPANY_QUERIES_PER_DAY = 5;
+
+/**
+ * RAPIDAPI_COMPANY_QUERIES_PER_DAY as an integer in [0, max]. Each scheduled
+ * run costs 4 base JSearch requests plus this many, so the default (5)
+ * uses about 270 requests a month — lower it on a small RapidAPI plan.
+ */
+export function companyQueriesPerDay(raw: string | undefined, max: number): number {
+  if (raw === undefined || raw.trim() === '') return Math.min(DEFAULT_COMPANY_QUERIES_PER_DAY, max);
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : Math.min(DEFAULT_COMPANY_QUERIES_PER_DAY, max);
+}
+
 /** Splits an array into chunks of at most `size` items. */
 export function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -100,6 +141,19 @@ export function todayInIndia(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: SITE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now);
+}
+
+/**
+ * When a deadline actually ends: a YYYY-MM-DD date is open through that
+ * whole day in India (23:59:59.999 IST), matching openDeadlineFilter().
+ * `new Date('2026-12-05')` would be midnight UTC = 05:30 IST, ~18.5 h
+ * early. Full timestamps are used as given.
+ */
+export function deadlineEndsAt(deadline: string | Date): Date {
+  if (typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+    return new Date(`${deadline}T23:59:59.999+05:30`);
+  }
+  return new Date(deadline);
 }
 
 /** PostgREST `or` filter: no deadline, or a deadline today or later (still open). */

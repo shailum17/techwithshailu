@@ -2,12 +2,15 @@
 
 _Static review of the repository as of commit `df79927` (2026-11-24). The Status column and the "Resolution log" at the end track what has been fixed since._
 
+**Progress (2026-12-01): 58 of 58 issues completed.** #1–#29 come from the first review; #30–#58 from the review of 2026-12-01 (see "Review 2" at the end).
+
 **Progress (2026-11-25): 29 of 29 issues completed.** Every 🔴 high, 🟠 medium and 🟡 low issue is done. Items marked *needs migration* or *needs env* take effect in production only after the deployment steps below.
 
 **Deployment checklist:**
 1. Run the new migrations in `supabase/migrations/` in order (see `supabase/README.md`): `20261124000000_schema_sync`, `20261125000000_app_settings`, `20261125000100_rate_limits`, `20261125000200_approve_pending_job`, `20261125000300_keep_reviewed_pending_jobs`.
 2. In Vercel set `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (optionally `RATE_LIMIT_SALT`), then delete or disable the old **unsigned** upload preset in Cloudinary.
 3. Make sure `CRON_SECRET` and `ADMIN_SECRET` are set; with `CRON_SECRET` unset, the scheduled fetch is refused.
+4. *(Review 2)* Run `supabase/migrations/20261201000000_tool_votes.sql` so AI-tool upvotes are saved (until then the vote endpoint answers 503 and the button reverts). Optionally set `RAPIDAPI_COMPANY_QUERIES_PER_DAY` (default 5) to fit your RapidAPI quota.
 
 Severity scale: **🔴 High** (security hole or user-visible breakage) · **🟠 Medium** (wrong behaviour / reliability risk) · **🟡 Low** (hardening, hygiene, maintainability).
 
@@ -309,3 +312,49 @@ Side effects worth knowing:
 - **#2** — Reviewed jobs are now **remembered instead of deleted**. Reject sets `status = 'rejected'` and returns 404 if the job was already reviewed; approve marks the pending row `approved` inside the same transaction that publishes it (`approve_pending_job()` redefined in `supabase/migrations/20261125000300_keep_reviewed_pending_jobs.sql`; the fallback path does the same). The pending list and badge only show `status = 'pending'`. The daily fetch de-duplicates against **every** `pending_jobs` row (pending, approved or rejected) **and** the live `jobs` table, so a listing whose title was edited at approval, or that was added manually, isn't queued again either. Reviewed rows are purged 120 days after they were fetched, and title/status indexes keep the lookups fast. Verified against PostgreSQL 16 (approved row kept, double approve and approving a rejected row both refused, migration re-runnable) and with route tests (no re-queue of approved/rejected/live listings, purge keeps pending rows, reject semantics). **Action needed:** run the new migration. Until then, approvals still go through the earlier function, which deletes the row.
 - **#3** — Server Components no longer call this app's own API over HTTP. New `lib/data/public.ts` (`listLiveJobs`, `getLiveJob`, `listTools`, `featuredOrLatest`) queries Supabase directly with the anon client (RLS still applies, plus an explicit `status = 'live'` filter as a safeguard). The home page, `/jobs` and `/jobs/[id]` use it, and `GET /api/jobs`, `/api/jobs/:id` and `/api/tools` now call the same functions, so filter logic lives in one place. `getLiveJob` uses React `cache()`, so a job page's metadata and body share one query, and malformed ids return not-found instead of erroring. The home page sets `export const revalidate = 60` to keep its previous 1-minute ISR. Pages no longer depend on `NEXT_PUBLIC_APP_URL` pointing at the right deployment. **Verified end to end:** with a stub Supabase server and `NEXT_PUBLIC_APP_URL` aimed at a dead port, `/`, `/jobs` and `/jobs/[id]` rendered the stub job, and **150 consecutive `/jobs` renders all showed it**, with none empty or rate-limited (the old shared limit was 120/min). Plus 8 unit tests. Unrelated existing behaviour seen while testing: an unknown job id shows the not-found page with `noindex` but HTTP 200, because the route's `loading.tsx` starts streaming first.
 - **#4** — `app/sitemap.ts` is now generated from data, with an hourly revalidate. It lists every static page, including all six resource sections (the old sitemap had none of them); every roadmap from the `roadmaps` table, falling back to the six known slugs if the table can't be read; each resume-hub category; every **published blog post**; and every **live job**, each with its own `lastModified`. Light queries (`listSitemapJobs`, `listSitemapBlogs` in `lib/data/public.ts`) select only ids/slugs and timestamps. Each source fails independently, so a database outage still produces the static part. Legacy `/resources/<slug>` redirect URLs are not listed. Verified with 3 unit tests and end to end: a production build against a stub Supabase produced 23 entries, all returning 200. (The stub had no roadmap rows, so for those six URLs that confirms routing only.)
+
+---
+
+## Review 2 (2026-12-01)
+
+Two further review passes over the whole repository (backend, admin panel, public pages, shared components, SQL, CI) found 29 new issues. All are fixed on branch `claude/clever-cray-8fsyc5`, one commit each, with tests where the code is testable in Node.
+
+**Checks after the last fix:** `eslint .` clean (0 warnings), `tsc --noEmit` clean, **251 tests** pass (31 files, up from 205), `next build` succeeds (`/blog` now shows a 1-minute revalidate), and `scripts/check-pages.mjs` passes 13/13 against the production server. Browser checks (Playwright, production build): the footer form posts to `/api/users` and shows an error when the server fails, Ctrl-click doesn't start the progress bar, the 404 page renders, the admin preview renders inside a sandbox with no script running, the admin shows the load-error banner, and 25 logged-out `/admin` checks no longer block a login. The new `vote_tool()` migration was run twice on PostgreSQL 16 with Supabase-style roles (increment, floor at 0, bad input and unknown tool rejected, `anon` refused).
+
+| # | Severity | Area | Issue | Commit |
+|---|---|---|---|---|
+| 30 | 🔴 | Users | Footer newsletter form never called the API; every signup was lost. Also: 400 for bad JSON, per-IP limit 5 → 30/hour for shared college networks | `c69f0be` |
+| 31 | 🔴 | Blog | `/blog` prerendered once at build time; new posts never appeared until a redeploy | `d680fda` |
+| 32 | 🔴 | Jobs pipeline | A job title with quotes made the duplicate-lookup filter unparseable and aborted the whole fetch | `6da0577` |
+| 33 | 🟠 | Jobs | Description formatter replaced short sentences mentioning "benefits", "requirements"… with empty headings | `956a972` |
+| 34 | 🟠 | Security/UI | CSP `img-src` blocked AI-tool favicons, external blog images and admin-entered logos | `68a4698` |
+| 35 | 🟠 | Jobs | `/jobs?…` pre-filtered on the server, so changing/clearing filters couldn't show other jobs; full descriptions sent to the browser; "2028+" batch never matched | `535bca2` |
+| 36 | 🟠 | Admin | Loading `/admin` while logged out counted as a failed login (≈20 loads/min locked the IP out) | `3a24a00` |
+| 37 | 🟡 | Tools | `tools.logo` validated as a URL but used as a domain | `8b32a5c` |
+| 38 | 🟡 | Admin | Load/delete/feature failures hidden (empty lists); dead header buttons removed | `9d36f14` |
+| 39 | 🟡 | Admin | Approve drawer didn't show the pending job's deadline; reject prompt said "permanently delete" | `cba7b19` |
+| 40 | 🟡 | Blog | Re-uploading a `.md` post wiped cover/excerpt/author/tags set in the admin | `1ace07e` |
+| 41 | 🟡 | Jobs pipeline | Salaries shown as "₹0k/hr" or "₹600k PA" | `903bec3` |
+| 42 | 🟡 | Jobs | Banner URL unquoted in CSS `url()`; URLs with parentheses broke it | `eaa048a` |
+| 43 | 🟡 | Home | Visitor count floored at 2,000 and a hard-coded "2K+" badge | `a2aafe8` |
+| 44 | 🟡 | Jobs pipeline | JSearch usage fixed at 9 requests per run; now `RAPIDAPI_COMPANY_QUERIES_PER_DAY` | `ce66177` |
+| 45 | 🟡 | Dead code | Unused `JobFilters`/`CategoryTabs`, Clearbit `logo_domain` path, no-op `revalidate` on `/ai-tools` | `91da80a` |
+| 46 | 🟠 | Security | Admin blog preview's regex filter let `onerror`/`javascript:` payloads run; now a sandboxed iframe | `fabf383` |
+| 47 | 🟠 | Jobs | Deadline countdown treated `YYYY-MM-DD` as midnight UTC, ending ~18 h early | `f54521a` |
+| 48 | 🟠 | UI | Progress bar stuck at 92% after Ctrl/Cmd-click (new tab) and could jump backwards | `3a14e43` |
+| 49 | 🟠 | Tools | Icons uploaded in the admin never shown on `/ai-tools` | `8ba14f7` |
+| 50 | 🟠 | Roadmaps | DSA chart nodes couldn't open resources; sitemap listed "coming soon" roadmaps | `e075dc1`, `839d12b` |
+| 51 | 🟡 | Tools/Jobs | Upvotes and bookmarks never saved. Upvotes now persist via `POST /api/tools/:id/vote` (rate-limited, *needs migration*); bookmarks in localStorage | `f7a43b2` |
+| 52 | 🟡 | Jobs | Each search keystroke re-mounted every card; fake 400 ms loading state removed | `d03f330` |
+| 53 | 🟡 | SEO | Unknown `/resources/*` URLs got a permanent redirect to a 404 | `e870288` |
+| 54 | 🟡 | Roadmaps | Nodes with only web links (no YouTube) were dropped | `aacdef0` |
+| 55 | 🟡 | UI | No custom 404 / error pages | `aa15d3a` |
+| 56 | 🟡 | Tooling | `scripts/check-pages.mjs` always exited 0 | `5d93aa9` |
+| 57 | 🟡 | Admin | Schedule presets offered more-than-daily crons with no Vercel Hobby warning; hour picker vanished for hours other than 07 | `76686da` |
+| 58 | 🟡 | Analytics | Admin visits counted as site visitors | `6e662e0` |
+
+**Still open (by design or out of scope):**
+- Missing pages under routes with a `loading.tsx` (`/jobs/[id]`, `/resources/*`) render the new 404 page with `noindex`, but with HTTP 200, because streaming starts before `notFound()` runs. The same behaviour was noted in Pass 3 (#3). Returning a real 404 would mean dropping those loading skeletons.
+- `/jobs` loads at most 500 open jobs into the page (filtering is client-side). Past that, it needs server-side paging.
+- Upvotes are limited per IP (a vote and its undo per tool per day), not per person, so they can't be made fully tamper-proof without accounts.
+

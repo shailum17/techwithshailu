@@ -2,6 +2,7 @@ import { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/site';
 import { listSitemapBlogs, listSitemapJobs } from '@/lib/data/public';
 import { getRoadmapCategories } from '@/lib/roadmaps';
+import { ROADMAPS_WITH_CHART, hasRoadmapChart } from '@/app/resources/roadmaps/data';
 import { categories as resumeCategories } from '@/app/resources/resume-hub/data';
 
 // Rebuild the sitemap at most once an hour so new jobs/posts show up
@@ -11,7 +12,7 @@ type Entry = MetadataRoute.Sitemap[number];
 type Freq = Entry['changeFrequency'];
 
 /** Used when the roadmaps table can't be read, so those URLs aren't lost. */
-const FALLBACK_ROADMAPS = ['frontend', 'dsa', 'backend', 'system-design', 'aiml', 'devops'];
+const FALLBACK_ROADMAPS: string[] = [...ROADMAPS_WITH_CHART];
 
 const STATIC_PAGES: [path: string, freq: Freq, priority: number][] = [
   ['/',                           'daily',   1.0],
@@ -38,7 +39,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     listSitemapJobs().catch(() => []),
     listSitemapBlogs().catch(() => []),
     getRoadmapCategories()
-      .then(cats => (cats.length ? cats.map(c => c.id) : FALLBACK_ROADMAPS))
+      // Only roadmaps with a real chart; the rest are "coming soon" pages
+      .then(cats => (cats.length ? cats.map(c => c.id).filter(hasRoadmapChart) : FALLBACK_ROADMAPS))
       .catch(() => FALLBACK_ROADMAPS),
   ]);
 

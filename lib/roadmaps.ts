@@ -62,7 +62,9 @@ function toCategory(row: RoadmapRow): RoadmapCategory {
   const nodeResources: Record<string, NodeResources> = {};
   if (content && typeof content === 'object') {
     for (const [key, val] of Object.entries(content)) {
-      if (key !== '_meta' && val && typeof val === 'object' && 'title' in val && 'yt' in val) {
+      // A node needs a title and at least one list of links (yt or web);
+      // requiring yt dropped nodes that only had web links (#54)
+      if (key !== '_meta' && val && typeof val === 'object' && 'title' in val && ('yt' in val || 'web' in val)) {
         const node = val as NodeResources;
         nodeResources[key] = { title: String(node.title ?? ''), yt: safeLinks(node.yt), web: safeLinks(node.web) };
       }

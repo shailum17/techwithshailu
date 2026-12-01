@@ -43,7 +43,18 @@ describe('sitemap', () => {
     cats.mockRejectedValue(new Error('db down'));
     const urls = (await sitemap()).map(e => e.url);
     expect(urls).toContain('https://techwithshailu.in/jobs');
-    expect(urls).toContain('https://techwithshailu.in/resources/roadmaps/system-design');
+    expect(urls).toContain('https://techwithshailu.in/resources/roadmaps/dsa');
     expect(urls.some(u => u.includes('/jobs/'))).toBe(false);
+  });
+
+  it('lists only roadmaps that have a chart, not "coming soon" pages (#50)', async () => {
+    jobs.mockResolvedValue([]);
+    blogs.mockResolvedValue([]);
+    cats.mockResolvedValue([{ id: 'frontend' }, { id: 'dsa' }, { id: 'backend' }, { id: 'devops' }]);
+    const urls = (await sitemap()).map(e => e.url).filter(u => u.includes('/resources/roadmaps/'));
+    expect(urls).toEqual([
+      'https://techwithshailu.in/resources/roadmaps/frontend',
+      'https://techwithshailu.in/resources/roadmaps/dsa',
+    ]);
   });
 });

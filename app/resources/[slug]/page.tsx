@@ -1,17 +1,20 @@
-import { permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { getRoadmapCategory } from '@/lib/roadmaps';
 
 /**
  * Legacy URL: /resources/<roadmap-slug>
  *
  * Roadmaps now live at /resources/roadmaps/<slug> (data from Supabase via
- * lib/roadmaps.ts). This route used to render from an empty local map and
- * 404'd for every slug, so redirect old links (and search-engine entries)
- * to the real page. Static siblings such as /resources/cheat-sheets take
+ * lib/roadmaps.ts), so old links and search-engine entries are redirected
+ * there. Only slugs that are real roadmaps redirect: anything else is a
+ * 404 here, instead of a permanent (browser-cached) 308 to a page that
+ * 404s anyway (#53). Static siblings such as /resources/cheat-sheets take
  * precedence over this dynamic segment and are unaffected.
  */
 export default async function LegacyRoadmapRedirect(
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
+  if (!(await getRoadmapCategory(slug))) notFound();
   permanentRedirect(`/resources/roadmaps/${encodeURIComponent(slug)}`);
 }

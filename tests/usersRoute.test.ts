@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase', () => ({
 }));
 
 import { POST } from '@/app/api/users/route';
+import { SUBSCRIBE_LIMIT_PER_HOUR } from '@/lib/limits';
 
 let ipN = 0;
 const post = (body: unknown, ip = `100.64.0.${++ipN}`) =>
@@ -48,8 +49,24 @@ describe('POST /api/users', () => {
 
   it('rate-limits repeated signups from one IP', async () => {
     const statuses = [];
-    for (let i = 0; i < 6; i++) statuses.push((await post({ email: `u${i}@example.com` }, '100.64.9.9')).status);
-    expect(statuses.slice(0, 5).every(s => s === 200)).toBe(true);
-    expect(statuses[5]).toBe(429);
+    for (let i = 0; i <= SUBSCRIBE_LIMIT_PER_HOUR; i++) {
+      statuses.push((await post({ email: `u${i}@example.com` }, '100.64.9.9')).status);
+    }
+    expect(statuses.slice(0, SUBSCRIBE_LIMIT_PER_HOUR).every(s => s === 200)).toBe(true);
+    expect(statuses[SUBSCRIBE_LIMIT_PER_HOUR]).toBe(429);
+  });
+
+  it('allows a classroom of students on one network to sign up', () => {
+    expect(SUBSCRIBE_LIMIT_PER_HOUR).toBeGreaterThanOrEqual(20);
+  });
+
+  it('answers 400 (not 503) for a malformed JSON body', async () => {
+    const res = await POST(new NextRequest('http://localhost/api/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '100.64.8.8' },
+      body: '{not json',
+    }));
+    expect(res.status).toBe(400);
+    expect(users).toHaveLength(0);
   });
 });
