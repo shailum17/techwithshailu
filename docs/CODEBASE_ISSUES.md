@@ -2,7 +2,7 @@
 
 _Static review of the repository as of commit `df79927` (2026-11-24). The Status column and the "Resolution log" at the end track what has been fixed since._
 
-**Progress (2026-12-01): 58 of 58 issues completed.** #1–#29 come from the first review; #30–#58 from the review of 2026-12-01 (see "Review 2" at the end).
+**Progress (2026-12-01): 61 of 61 issues completed.** #1–#29 come from the first review; #30–#61 from the review of 2026-12-01 (see "Review 2" at the end).
 
 **Progress (2026-11-25): 29 of 29 issues completed.** Every 🔴 high, 🟠 medium and 🟡 low issue is done. Items marked *needs migration* or *needs env* take effect in production only after the deployment steps below.
 
@@ -10,7 +10,7 @@ _Static review of the repository as of commit `df79927` (2026-11-24). The Status
 1. Run the new migrations in `supabase/migrations/` in order (see `supabase/README.md`): `20261124000000_schema_sync`, `20261125000000_app_settings`, `20261125000100_rate_limits`, `20261125000200_approve_pending_job`, `20261125000300_keep_reviewed_pending_jobs`.
 2. In Vercel set `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (optionally `RATE_LIMIT_SALT`), then delete or disable the old **unsigned** upload preset in Cloudinary.
 3. Make sure `CRON_SECRET` and `ADMIN_SECRET` are set; with `CRON_SECRET` unset, the scheduled fetch is refused.
-4. *(Review 2)* Run `supabase/migrations/20261201000000_tool_votes.sql` so AI-tool upvotes are saved (until then the vote endpoint answers 503 and the button reverts). Optionally set `RAPIDAPI_COMPANY_QUERIES_PER_DAY` (default 5) to fit your RapidAPI quota.
+4. *(Review 2)* ✅ Done 2026-12-01: every file in `supabase/migrations/` (including `tool_votes`) is applied to the live Supabase project (#61). Optionally set `RAPIDAPI_COMPANY_QUERIES_PER_DAY` (default 5) to fit your RapidAPI quota.
 
 Severity scale: **🔴 High** (security hole or user-visible breakage) · **🟠 Medium** (wrong behaviour / reliability risk) · **🟡 Low** (hardening, hygiene, maintainability).
 
@@ -352,9 +352,13 @@ Two further review passes over the whole repository (backend, admin panel, publi
 | 56 | 🟡 | Tooling | `scripts/check-pages.mjs` always exited 0 | `5d93aa9` |
 | 57 | 🟡 | Admin | Schedule presets offered more-than-daily crons with no Vercel Hobby warning; hour picker vanished for hours other than 07 | `76686da` |
 | 58 | 🟡 | Analytics | Admin visits counted as site visitors | `6e662e0` |
+| 59 | 🟠 | SEO | Missing jobs, posts and resource pages showed the 404 page with HTTP 200 (list pages' `loading.tsx` wrapped the detail routes) | `b41e1bb` |
+| 60 | 🟡 | Jobs | `/jobs` loaded at most 500 jobs; now every open job in 1000-row batches, shown 24 at a time | `5638c54` |
+| 61 | 🔴 | Database | The live Supabase project had **none** of the migrations: `jobs` still had a `using (true)` read policy, no shared rate limits, no atomic approve, no pause switch; `increment_stat()` would have broken on the missing `site_stats.updated_at` | `d12bf88` |
+
+**#59–#61 (follow-up, same day):** all migrations were dry-run on the live data inside a rolled-back transaction, then applied (6 recorded migrations plus `policy_cleanup`); the Supabase security advisor now reports only the intended "RLS enabled, no policy" notices for server-only tables. Missing pages were checked on a production build against a stub Supabase (real 404s; real pages 200), and `/jobs` paging in a browser (24 → 48 → 60, then the button disappears).
 
 **Still open (by design or out of scope):**
-- Missing pages under routes with a `loading.tsx` (`/jobs/[id]`, `/resources/*`) render the new 404 page with `noindex`, but with HTTP 200, because streaming starts before `notFound()` runs. The same behaviour was noted in Pass 3 (#3). Returning a real 404 would mean dropping those loading skeletons.
-- `/jobs` loads at most 500 open jobs into the page (filtering is client-side). Past that, it needs server-side paging.
-- Upvotes are limited per IP (a vote and its undo per tool per day), not per person, so they can't be made fully tamper-proof without accounts.
-
+- Upvotes are limited per IP (a vote and its undo per tool per day), not per person, so they can't be made fully tamper-proof without user accounts.
+- The DSA roadmap has no node resources in the database yet; its nodes become clickable as soon as resources are added (`roadmaps.content` for `dsa`).
+- Supabase lists 15 indexes as unused; they are for search and filters that see little traffic so far, so they were kept.
