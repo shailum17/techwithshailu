@@ -12,17 +12,17 @@ interface JobDetail {
   id: string; title: string; company: string; location: string; type: string;
   salary?: string; batch_year?: number; deadline?: string; description: string;
   apply_link: string; tags?: string[]; created_at?: string; createdAt?: string;
-  logo_domain?: string; logo_url?: string; banner_url?: string;
+  logo_url?: string; banner_url?: string;
 }
 
 /* ── Company logo ─────────────────────────────────────────── */
 function CompanyLogo({
-  logoUrl, domain, company, size = 56,
+  logoUrl, company, size = 56,
 }: {
-  logoUrl?: string; domain?: string; company: string; size?: number;
+  logoUrl?: string; company: string; size?: number;
 }) {
   const initials = company.slice(0, 2).toUpperCase();
-  const imgSrc   = logoUrl || (domain ? `https://logo.clearbit.com/${domain}` : null);
+  const imgSrc   = safeHttpUrl(logoUrl);
 
   if (imgSrc) {
     return (
@@ -126,7 +126,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         {/* Identity bar — overlaps banner */}
         <div className="relative -mt-12 mb-6 flex items-end gap-4">
           <div className="ring-4 ring-[#080808] rounded-2xl flex-shrink-0">
-            <CompanyLogo logoUrl={job.logo_url} domain={job.logo_domain} company={job.company} size={72} />
+            <CompanyLogo logoUrl={job.logo_url} company={job.company} size={72} />
           </div>
           <div className="pb-1">
             <h1 className="font-poppins font-bold text-xl md:text-2xl text-white leading-tight">

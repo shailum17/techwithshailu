@@ -22,7 +22,6 @@ export interface Job {
   created_at?: string;
   apply_link?: string;
   source?: string;
-  logo_domain?: string;
   logo_url?: string;
 }
 

@@ -17,7 +17,6 @@ interface JobCardProps {
   createdAt?: string | Date;
   created_at?: string | Date;
   logo_url?: string;
-  logo_domain?: string;
   apply_link?: string;
   source?: string;
 }

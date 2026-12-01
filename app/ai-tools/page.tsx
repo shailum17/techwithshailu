@@ -9,8 +9,8 @@ export const metadata: Metadata = {
   description: 'Curated collection of the best AI tools for writing, coding, image generation, productivity and research. Updated for 2026.',
 };
 
-// Revalidate every hour so new tools added in the DB appear quickly
-export const revalidate = 3600;
+// No `revalidate`: the page reads searchParams, so it is rendered per
+// request anyway (a revalidate value here had no effect).
 
 async function fetchTools(): Promise<AiTool[]> {
   try {
