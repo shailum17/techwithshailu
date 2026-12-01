@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import DSAFlowchart from './DSAFlowchart';
 import FrontendFlowchart from './FrontendFlowchart';
 import ComingSoonVector from '@/components/ComingSoonVector';
@@ -235,7 +235,11 @@ export default function RoadmapCategoryClient({ category: cat }: { category: Roa
 
   // DB-loaded nodeResources if available. The static RESOURCES map only
   // covers the frontend chart's node ids.
-  const resourceMap = cat.nodeResources ?? (cat.id === 'frontend' ? RESOURCES : {});
+  const resourceMap = useMemo<Record<string, NodeResources>>(
+    () => cat.nodeResources ?? (cat.id === 'frontend' ? RESOURCES : {}),
+    [cat.nodeResources, cat.id],
+  );
+  const resourceIds = useMemo(() => new Set(Object.keys(resourceMap)), [resourceMap]);
 
   const handleNodeClick = useCallback((id: string) => {
     const res = resourceMap[id];
@@ -248,7 +252,7 @@ export default function RoadmapCategoryClient({ category: cat }: { category: Roa
     // DSA nodes open the drawer when the roadmap has resources for them (#50)
     const chart = isFrontend
       ? <FrontendFlowchart onNodeClick={handleNodeClick} />
-      : <DSAFlowchart onNodeClick={handleNodeClick} clickableIds={new Set(Object.keys(resourceMap))} />;
+      : <DSAFlowchart onNodeClick={handleNodeClick} clickableIds={resourceIds} />;
 
     return (
       <div className="pt-20 min-h-screen" style={{ background: '#080808', position: 'relative' }}>
