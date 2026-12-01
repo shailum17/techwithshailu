@@ -34,6 +34,11 @@ Run these files in order (SQL Editor, or `psql`):
      the blog list and sidebar don't have to load every post's full HTML for thumbnails.
    - `20261201000000_tool_votes.sql` — `vote_tool()` adds +1/-1 to `tools.votes` (never below 0) for
      the AI tools upvote button (`POST /api/tools/:id/vote`, rate-limited per IP).
+   - `20261201000100_site_stats_updated_at.sql` — adds `site_stats.updated_at` where missing; `increment_stat()`
+     writes it, so without it the visitor counter fails on hand-built databases.
+   - `20261201000200_policy_cleanup.sql` — drops redundant `service role all …` and duplicate public-read
+     policies, pins `update_updated_at()`'s `search_path`, and revokes public execute on `rls_auto_enable()`
+     (Supabase advisor findings). Public read access is unchanged.
 3. `seed-roadmaps.sql` — optional roadmap content (safe to re-run).
 
 `rls_policies.sql` is an older, more detailed version of the RLS setup and overlaps with
