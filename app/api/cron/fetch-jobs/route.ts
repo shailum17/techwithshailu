@@ -27,7 +27,7 @@ import { SITE_URL } from '@/lib/site';
 import { fetchWithTimeout } from '@/lib/http';
 import { getAutoFetchEnabled } from '@/lib/settings';
 import {
-  applyFetchFilters, chunk, dedupeKey, jsearchDatePosted, normalizeJobType, parseFetchFilters, todayInIndia,
+  applyFetchFilters, chunk, dedupeKey, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
 } from '@/lib/jobPipeline';
 
 export const dynamic  = 'force-dynamic';
@@ -478,7 +478,7 @@ async function findExistingKeys(jobs: Job[]): Promise<{ keys: Set<string>; error
   for (const table of ['pending_jobs', 'jobs'] as const) {
     let byKey = true;
     for (const batch of chunk(wanted, 50)) {
-      const { data, error } = await supabaseAdmin.from(table).select('dedupe_key').in('dedupe_key', batch);
+      const { data, error } = await supabaseAdmin.from(table).select('dedupe_key').filter('dedupe_key', 'in', pgrstInList(batch));
       if (error && isMissingColumnError(error)) { byKey = false; break; }
       if (error) return { keys, error: `check ${table}: ${error.message}` };
       for (const row of data ?? []) if (row.dedupe_key) keys.add(String(row.dedupe_key));
@@ -487,7 +487,7 @@ async function findExistingKeys(jobs: Job[]): Promise<{ keys: Set<string>; error
 
     // Legacy path (migration not applied): exact title match, normalised compare
     for (const batch of chunk(titles, 50)) {
-      const { data, error } = await supabaseAdmin.from(table).select('title, company').in('title', batch);
+      const { data, error } = await supabaseAdmin.from(table).select('title, company').filter('title', 'in', pgrstInList(batch));
       if (error) return { keys, error: `check ${table}: ${error.message}` };
       for (const row of data ?? []) keys.add(dedupeKey(row.title ?? '', row.company ?? ''));
     }

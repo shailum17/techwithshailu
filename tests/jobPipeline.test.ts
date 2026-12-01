@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  pgrstInList,
   normalizeJobType, parseFetchFilters, applyFetchFilters, jsearchDatePosted,
 } from '@/lib/jobPipeline';
 
@@ -76,5 +77,14 @@ describe('compareByDeadline (#27)', () => {
                   { id: 'nov', deadline: '2026-11-30' }, { id: 'empty', deadline: '' }];
     expect([...jobs].sort(compareByDeadline).map(j => j.id).slice(0, 2)).toEqual(['nov', 'dec']);
     expect([...jobs].sort(compareByDeadline).slice(2).every(j => !j.deadline)).toBe(true);
+  });
+});
+
+describe('pgrstInList (#32)', () => {
+  it('quotes every value and escapes backslashes and double quotes', () => {
+    expect(pgrstInList(['a', 'b,c', 'say "hi"', 'C:\\x'])).toBe('("a","b,c","say \\"hi\\"","C:\\\\x")');
+  });
+  it('handles an empty list', () => {
+    expect(pgrstInList([])).toBe('()');
   });
 });

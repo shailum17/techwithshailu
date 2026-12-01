@@ -84,6 +84,17 @@ export function dedupeKey(title: string, company: string): string {
   return `${norm(title, 60)}||${norm(company, 40)}`;
 }
 
+/**
+ * PostgREST `in.(...)` list for free-text values. Every value is
+ * double-quoted with `\` and `"` backslash-escaped. supabase-js `.in()`
+ * quotes values containing `,` or `()` but does not escape quotes inside
+ * them, so one job title like `SDE (Backend) "Remote"` made the whole
+ * filter unparseable. Use with `.filter(column, 'in', pgrstInList(values))`.
+ */
+export function pgrstInList(values: readonly string[]): string {
+  return `(${values.map(v => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`;
+}
+
 /** Splits an array into chunks of at most `size` items. */
 export function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];

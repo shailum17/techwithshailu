@@ -17,12 +17,40 @@ const mode: { migrated: boolean; failLookup: boolean; raceRow: Row | null } = { 
 const keyOf = (r: Row) => dedupeKey(String(r.title ?? ''), String(r.company ?? ''));
 const missingColumn = { code: '42703', message: 'column dedupe_key does not exist' };
 
+/**
+ * Parses a PostgREST `in` list the way PostgREST does: quoted values with
+ * backslash escapes. Unescaped quotes inside a value make it unparseable.
+ */
+function parseInList(raw: string): string[] | null {
+  if (!raw.startsWith('(') || !raw.endsWith(')')) return null;
+  const body = raw.slice(1, -1);
+  const out: string[] = [];
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] !== '"') return null;
+    let v = '';
+    i++;
+    while (i < body.length && body[i] !== '"') {
+      if (body[i] === '\\') i++;
+      v += body[i++];
+    }
+    if (body[i] !== '"') return null;
+    i++;
+    out.push(v);
+    if (i < body.length) { if (body[i] !== ',') return null; i++; }
+  }
+  return out;
+}
+
 function table(name: string) {
   db[name] ??= [];
   return {
     select() {
       return {
-        in(col: string, vals: unknown[]) {
+        filter(col: string, op: string, raw: string) {
+          expect(op).toBe('in');
+          const vals = parseInList(raw);
+          if (!vals) return Promise.resolve({ data: null, error: { code: 'PGRST100', message: 'unparseable in list' } });
           calls.push({ table: name, op: `select-in:${col}`, arg: vals.length });
           if (mode.failLookup) return Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } });
           if (col === 'dedupe_key') {
@@ -32,7 +60,7 @@ function table(name: string) {
               error: null,
             });
           }
-          return Promise.resolve({ data: db[name].filter(r => vals.includes(r[col])), error: null });
+          return Promise.resolve({ data: db[name].filter(r => vals.includes(String(r[col]))), error: null });
         },
         eq(col: string, val: unknown) {
           return {
@@ -261,6 +289,28 @@ describe('GET /api/cron/fetch-jobs', () => {
     expect(body.added_to_pending).toBe(2);
     expect(body.skipped_duplicates).toBe(1);           // the lost race (in-batch dupes are dropped earlier)
     expect(db.pending_jobs.filter(r => r.title === 'Backend Intern')).toHaveLength(1);
+  });
+
+  it('handles titles with quotes, commas, parentheses and backslashes (#32)', async () => {
+    const tricky = ['SDE (Backend) "Remote"', 'Intern, "C:\\Dev\\Tools"'];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://unstop.com/')) {
+        return new Response(JSON.stringify({ data: { data: tricky.map(t => unstopItem(t, 'Quoted Co')) } }), { status: 200 });
+      }
+      return new Response('{"ok":true}', { status: 200 });
+    }));
+
+    for (const migrated of [true, false]) {
+      for (const k of Object.keys(db)) delete db[k];
+      mode.migrated = migrated;
+      db.pending_jobs = [{ title: tricky[0], company: 'Quoted Co', status: 'rejected' }];
+      const { status, body } = await run();
+      expect(status).toBe(200);
+      expect(body.added_to_pending).toBe(1);           // the rejected one is recognised, not re-queued
+      expect(body.skipped_duplicates).toBe(1);
+      expect(db.pending_jobs.map(r => r.title)).toContain(tricky[1]);
+    }
   });
 
   it('inserts nothing and logs an error when the duplicate lookup fails', async () => {
