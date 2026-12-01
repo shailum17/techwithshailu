@@ -60,7 +60,9 @@ const nextConfig = {
           // scripts (removing it requires per-request nonces via middleware).
           // 'unsafe-eval' is only needed by the dev server (React Refresh), so
           // it is not sent in production.
-          // img-src allows Cloudinary, Supabase storage, and logo providers
+          // img-src allows any https image: tool favicons (google.com/s2),
+          // blog post images, and admin-entered logos/banners come from many
+          // hosts. Images can't run script, so this stays low-risk.
           {
             key: 'Content-Security-Policy',
             value: [
@@ -68,7 +70,7 @@ const nextConfig = {
               `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://vercel.live`,
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' https://fonts.gstatic.com",
-              "img-src 'self' data: blob: https://res.cloudinary.com https://*.supabase.co https://img.logo.dev https://t3.gstatic.com",
+              "img-src 'self' data: blob: https:",
               "connect-src 'self' https://*.supabase.co https://api.cloudinary.com https://vercel.live wss://*.supabase.co",
               "media-src 'self'",
               "object-src 'none'",
