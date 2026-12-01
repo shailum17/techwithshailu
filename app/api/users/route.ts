@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkAdminAuth } from '@/lib/adminAuth';
 import { sharedRateLimit } from '@/lib/sharedRateLimit';
+import { SUBSCRIBE_LIMIT_PER_HOUR } from '@/lib/limits';
 
 /** Same response whether the email is new or already subscribed (no enumeration). */
 const SUBSCRIBED = { ok: true, message: 'Thanks! You are subscribed.' };
@@ -34,17 +35,24 @@ export async function GET(req: NextRequest) {
 
 /* ── POST (public — register / subscribe) ─────────────────────── */
 export async function POST(req: NextRequest) {
-  // 5 signups per hour per IP, shared across instances
-  const limited = await sharedRateLimit(req, { limit: 5, windowMs: 60 * 60_000, prefix: 'subscribe' });
+  // Signups per hour per IP, shared across instances. Generous enough for
+  // students behind one college/hostel NAT, still bounding scripted abuse.
+  const limited = await sharedRateLimit(req, { limit: SUBSCRIBE_LIMIT_PER_HOUR, windowMs: 60 * 60_000, prefix: 'subscribe' });
   if (limited) return limited;
 
+  let body: { email?: unknown; name?: unknown };
   try {
-    const body = await req.json();
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  try {
     if (typeof body?.email !== 'string' || !body.email) {
       return NextResponse.json({ error: 'email is required' }, { status: 400 });
     }
 
-    const email = body.email.toLowerCase().trim().slice(0, 254);
+    const email = (body.email as string).toLowerCase().trim().slice(0, 254);
 
     // Basic email format validation
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

@@ -96,12 +96,35 @@ const socialLinks = [
 export default function Footer() {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [subError, setSubError] = useState('');
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  // Saves the address via POST /api/users; only shows success once it is stored
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
-    setSubmitted(true);
-    setEmail('');
+    if (!email || sending) return;
+    setSending(true);
+    setSubError('');
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) {
+        setSubmitted(true);
+        setEmail('');
+      } else if (res.status === 429) {
+        setSubError('Too many sign-ups from this network. Please try again later.');
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setSubError(res.status === 400 && d.error ? d.error : 'Could not subscribe right now. Please try again.');
+      }
+    } catch {
+      setSubError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -316,13 +339,17 @@ export default function Footer() {
                   />
                   <button
                     type="submit"
+                    disabled={sending}
                     className="w-full font-poppins font-semibold text-sm py-2.5 rounded-xl transition-all duration-200 hover:shadow-lime-glow active:scale-95"
                     style={{ background: '#A8E63D', color: '#000' }}
                     onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = '#BFFF4F')}
                     onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = '#A8E63D')}
                   >
-                    Subscribe →
+                    {sending ? 'Subscribing…' : 'Subscribe →'}
                   </button>
+                  {subError && (
+                    <p role="alert" className="text-xs" style={{ color: '#f87171' }}>{subError}</p>
+                  )}
                 </form>
               </>
             )}
