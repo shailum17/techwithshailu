@@ -1,5 +1,6 @@
 'use client';
 
+import { compactCount } from '@/lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import {
   motion,
@@ -459,7 +460,8 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
           </MagneticButton>
         </motion.div>
 
-        {/* Social proof */}
+        {/* Social proof — real visitor count; hidden when it isn't available */}
+        {(stats?.students ?? 0) > 0 && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -469,10 +471,11 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
           <span className="inline-flex items-center gap-1.5 text-sm font-medium px-3 py-1 rounded-full"
             style={{ background: 'rgba(168,230,61,0.1)', color: '#A8E63D', border: '1px solid rgba(168,230,61,0.2)' }}>
             <span className="w-1.5 h-1.5 rounded-full bg-lime animate-pulse"/>
-            2K+
+            {compactCount(stats?.students ?? 0)}+
           </span>
           <span className="text-gray-400 text-sm">students already learning together</span>
         </motion.div>
+        )}
       </motion.div>
 
       {/* ── Stats bar ── */}

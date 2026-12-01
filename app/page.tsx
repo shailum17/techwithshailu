@@ -23,13 +23,14 @@ async function getSiteStats() {
       supabase.from('site_stats').select('value').eq('key', 'visitor_count').single(),
     ]);
     return {
-      students:  Math.max(2000, visitorsRes.data?.value ?? 2000),  // floor at 2000
+      // The real visitor count (it used to be floored at 2000)
+      students:  Number(visitorsRes.data?.value ?? 0),
       jobs:      jobsRes.count   ?? 0,
       tools:     toolsRes.count  ?? 0,
       resources: 50,
     };
   } catch {
-    return { students: 2000, jobs: 0, tools: 0, resources: 50 };
+    return { students: 0, jobs: 0, tools: 0, resources: 50 };
   }
 }
 

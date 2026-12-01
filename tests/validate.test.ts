@@ -73,3 +73,14 @@ describe('tool logo domain (#37)', () => {
     expect(validateTool({ logo: 'bad value' }, true).ok).toBe(false);
   });
 });
+
+import { compactCount } from '@/lib/utils';
+
+describe('compactCount (#43)', () => {
+  it('formats real counts compactly', () => {
+    expect(compactCount(37)).toBe('37');
+    expect(compactCount(1200)).toBe('1.2K');
+    expect(compactCount(2000)).toBe('2K');
+    expect(compactCount(12_345)).toBe('12.3K');
+  });
+});
