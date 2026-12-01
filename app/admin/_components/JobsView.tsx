@@ -19,6 +19,12 @@ export function JobsView({ jobs, loading, onRefresh }: {
   });
   const [msg, setMsg] = useState('');
 
+  /** Shows why a delete/update failed instead of failing silently. */
+  function flashError(res: Response, what: string) {
+    setMsg(res.status === 401 ? 'Session expired — log in again' : `${what} (${res.status})`);
+    setTimeout(() => setMsg(''), 5000);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const body = { ...form,
@@ -42,16 +48,18 @@ export function JobsView({ jobs, loading, onRefresh }: {
 
   async function del(id: string) {
     if (!confirm('Delete this job?')) return;
-    await fetch(`/api/jobs/${id}`, { method:'DELETE' });
+    const res = await fetch(`/api/jobs/${id}`, { method:'DELETE' });
+    if (!res.ok) flashError(res, 'Delete failed');
     onRefresh();
   }
 
   async function toggleFeatured(id: string, current: boolean) {
-    await fetch(`/api/jobs/${id}`, {
+    const res = await fetch(`/api/jobs/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ is_featured: !current }),
     });
+    if (!res.ok) flashError(res, 'Update failed');
     onRefresh();
   }
 

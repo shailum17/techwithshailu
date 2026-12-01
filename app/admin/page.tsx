@@ -66,20 +66,35 @@ export default function AdminPage() {
   const [loading,  setLoading]  = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
 
+  const [loadError, setLoadError] = useState('');
+
+  /**
+   * Loads jobs, tools and posts. A 401 (session expired or revoked) returns
+   * to the login screen; any other failure shows a banner and keeps the
+   * lists already on screen instead of silently replacing them with [].
+   */
   async function fetchData() {
     setLoading(true);
-    // Admin endpoints return drafts / non-live rows that the public API hides
-    const asList = async (r: Response) => {
-      const d = await r.json().catch(() => []);
-      return Array.isArray(d) ? d : [];
-    };
     try {
-      const [jr, tr, br] = await Promise.all([
+      // Admin endpoints return drafts / non-live rows that the public API hides
+      const responses = await Promise.all([
         fetch('/api/admin/jobs'), fetch('/api/admin/tools'), fetch('/api/admin/blogs'),
       ]);
-      setJobs(await asList(jr));
-      setTools(await asList(tr));
-      setBlogs(await asList(br));
+      if (responses.some(r => r.status === 401)) { setAuthed(false); return; }
+
+      const [jr, tr, br] = responses;
+      const failed: string[] = [];
+      const read = async (r: Response, name: string, set: (rows: never[]) => void) => {
+        const d = r.ok ? await r.json().catch(() => null) : null;
+        if (Array.isArray(d)) set(d as never[]);
+        else failed.push(`${name} (${r.status})`);
+      };
+      await read(jr, 'jobs', setJobs);
+      await read(tr, 'tools', setTools);
+      await read(br, 'posts', setBlogs);
+      setLoadError(failed.length ? `Could not load ${failed.join(', ')}. Showing the last loaded data.` : '');
+    } catch {
+      setLoadError('Could not reach the server. Showing the last loaded data.');
     } finally {
       setLoading(false);
     }
@@ -338,25 +353,6 @@ export default function AdminPage() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {view === 'jobs' && (
-              <>
-                <button style={{
-                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-                  color: 'rgba(255,255,255,0.5)', borderRadius: 8, padding: '6px 14px',
-                  fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
-                }}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
-                    <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-                  </svg>
-                  Export
-                </button>
-                <button className="btn-lime text-xs py-2 px-4">+ Add Job</button>
-              </>
-            )}
-            {view === 'tools' && (
-              <button className="btn-lime text-xs py-2 px-4">+ Add Tool</button>
-            )}
             {/* Avatar */}
             <div style={{
               width: 34, height: 34, borderRadius: '50%',
@@ -376,6 +372,16 @@ export default function AdminPage() {
             <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 13, marginBottom: 24 }}>
               {subtitles[view]}
             </p>
+          )}
+          {loadError && (
+            <div role="alert" style={{
+              marginBottom: 16, padding: '10px 14px', borderRadius: 10, fontSize: 13,
+              background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.3)', color: '#f87171',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+            }}>
+              <span>{loadError}</span>
+              <button onClick={fetchData} style={{ color: '#f87171', textDecoration: 'underline', fontSize: 12 }}>Retry</button>
+            </div>
           )}
           {renderView()}
         </main>

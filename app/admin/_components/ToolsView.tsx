@@ -17,6 +17,12 @@ export function ToolsView({ tools, loading, onRefresh }: {
   });
   const [msg, setMsg] = useState('');
 
+  /** Shows why a delete/update failed instead of failing silently. */
+  function flashError(res: Response, what: string) {
+    setMsg(res.status === 401 ? 'Session expired — log in again' : `${what} (${res.status})`);
+    setTimeout(() => setMsg(''), 5000);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch('/api/tools', { method:'POST',
@@ -35,7 +41,8 @@ export function ToolsView({ tools, loading, onRefresh }: {
 
   async function del(id: string) {
     if (!confirm('Delete this tool?')) return;
-    await fetch(`/api/tools/${id}`, { method:'DELETE' });
+    const res = await fetch(`/api/tools/${id}`, { method:'DELETE' });
+    if (!res.ok) flashError(res, 'Delete failed');
     onRefresh();
   }
 
