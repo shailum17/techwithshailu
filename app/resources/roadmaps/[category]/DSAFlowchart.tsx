@@ -190,7 +190,14 @@ function mkPath(a:N,b:N):string{
 }
 
 /* ── component ─────────────────────────────────────────────── */
-export default function DSAFlowchart(){
+export default function DSAFlowchart({ onNodeClick, clickableIds }: {
+  onNodeClick?: (id: string) => void;
+  /** Node ids that have resources; only these are clickable. */
+  clickableIds?: ReadonlySet<string>;
+} = {}){
+  const clickable=(id:string)=>onNodeClick&&clickableIds?.has(id)
+    ? { onClick:()=>onNodeClick(id), style:{cursor:'pointer'}, role:'button' as const, 'aria-label':'Show resources' }
+    : {};
   const {nodes,edges,H}=CHART;
   const nMap=useMemo(()=>{
     const m:Record<string,N>={};
@@ -232,7 +239,7 @@ export default function DSAFlowchart(){
           </g>
         );
         if(n.t==='topic')return(
-          <g key={n.id}>
+          <g key={n.id} {...clickable(n.id)}>
             <rect x={lx} y={n.y} width={n.w} height={n.h} rx={7}
               fill="#0E0E0E" stroke={n.c} strokeWidth={1.5}/>
             <text x={n.x} y={n.y+n.h/2} textAnchor="middle" dominantBaseline="central"
@@ -240,7 +247,7 @@ export default function DSAFlowchart(){
           </g>
         );
         if(n.t==='item')return(
-          <g key={n.id}>
+          <g key={n.id} {...clickable(n.id)}>
             <rect x={lx} y={n.y} width={n.w} height={n.h} rx={5}
               fill="#0E0E0E" stroke="#2A2A2A" strokeWidth={0.8}/>
             <rect x={lx} y={n.y} width={4} height={n.h} rx={2} fill={n.c}/>

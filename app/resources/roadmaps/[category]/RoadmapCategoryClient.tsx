@@ -9,7 +9,7 @@ import ComingSoonVector from '@/components/ComingSoonVector';
 import ResourceDrawer from '@/components/ResourceDrawer';
 import { RESOURCES } from './resources-data';
 import type { NodeResources } from './resources-data';
-import type { RoadmapCategory } from '../data';
+import { hasRoadmapChart, type RoadmapCategory } from '../data';
 
 /* ── Legend item ─────────────────────────────────────────── */
 function LegendItem({ color, label }: { color: string; label: string }) {
@@ -233,8 +233,9 @@ function RoadmapFlowView({
 export default function RoadmapCategoryClient({ category: cat }: { category: RoadmapCategory }) {
   const [activeResource, setActiveResource] = useState<NodeResources | null>(null);
 
-  // Use DB-loaded nodeResources if available, otherwise fall back to static RESOURCES map
-  const resourceMap = cat.nodeResources ?? RESOURCES;
+  // DB-loaded nodeResources if available. The static RESOURCES map only
+  // covers the frontend chart's node ids.
+  const resourceMap = cat.nodeResources ?? (cat.id === 'frontend' ? RESOURCES : {});
 
   const handleNodeClick = useCallback((id: string) => {
     const res = resourceMap[id];
@@ -242,11 +243,12 @@ export default function RoadmapCategoryClient({ category: cat }: { category: Roa
   }, [resourceMap]);
 
   /* ── Render real flowchart for available roadmaps ─────── */
-  if (cat.id === 'frontend' || cat.id === 'dsa') {
+  if (hasRoadmapChart(cat.id)) {
     const isFrontend = cat.id === 'frontend';
+    // DSA nodes open the drawer when the roadmap has resources for them (#50)
     const chart = isFrontend
       ? <FrontendFlowchart onNodeClick={handleNodeClick} />
-      : <DSAFlowchart />;
+      : <DSAFlowchart onNodeClick={handleNodeClick} clickableIds={new Set(Object.keys(resourceMap))} />;
 
     return (
       <div className="pt-20 min-h-screen" style={{ background: '#080808', position: 'relative' }}>
@@ -265,7 +267,7 @@ export default function RoadmapCategoryClient({ category: cat }: { category: Roa
           chart={chart}
           dotColor={cat.dotColor}
           isFrontend={isFrontend}
-          onNodeClick={isFrontend ? handleNodeClick : undefined}
+          onNodeClick={handleNodeClick}
         />
 
         {/* Resource drawer */}
