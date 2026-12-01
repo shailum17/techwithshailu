@@ -52,3 +52,24 @@ describe('pick', () => {
     expect(pick(Object.create(proto), JOB_FIELDS)).toEqual({});
   });
 });
+
+import { toLogoDomain, validateTool } from '@/lib/validate';
+
+describe('tool logo domain (#37)', () => {
+  it('accepts a bare domain or an http(s) URL and stores the hostname', () => {
+    expect(toLogoDomain('x.ai')).toBe('x.ai');
+    expect(toLogoDomain('https://www.OpenAI.com/chat')).toBe('www.openai.com');
+    expect(toLogoDomain('javascript:alert(1)')).toBeNull();
+    expect(toLogoDomain('not a domain')).toBeNull();
+  });
+
+  it('validateTool normalises logo and lets it be cleared', () => {
+    const ok = validateTool({ name: 'Grok', url: 'https://grok.x.ai', logo: 'x.ai' });
+    expect(ok.ok && ok.value.logo).toBe('x.ai');
+    const fromUrl = validateTool({ logo: 'https://x.ai/' }, true);
+    expect(fromUrl.ok && fromUrl.value.logo).toBe('x.ai');
+    const cleared = validateTool({ logo: '' }, true);
+    expect(cleared.ok && cleared.value.logo).toBeNull();
+    expect(validateTool({ logo: 'bad value' }, true).ok).toBe(false);
+  });
+});

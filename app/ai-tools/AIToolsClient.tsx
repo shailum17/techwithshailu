@@ -1,5 +1,6 @@
 'use client';
 
+import { toLogoDomain } from '@/lib/validate';
 import { useState, useRef } from 'react';
 import { motion, type Variants } from 'framer-motion';
 
@@ -70,8 +71,9 @@ function ToolLogo({ name, url, logo, avatarClass }: {
   name: string; url: string; logo?: string | null; avatarClass: string;
 }) {
   const [errored, setErrored] = useState(false);
-  const domain = logo ?? (() => { try { return new URL(url).hostname; } catch { return ''; } })();
-  const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+  // logo is a domain ("x.ai"); older rows may hold a URL, so normalise both
+  const domain = toLogoDomain(logo) ?? toLogoDomain(url) ?? '';
+  const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
 
   if (!errored) {
     return (
