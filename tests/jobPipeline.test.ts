@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pgrstInList,
+  formatInr, formatInrRange, pgrstInList,
   normalizeJobType, parseFetchFilters, applyFetchFilters, jsearchDatePosted,
 } from '@/lib/jobPipeline';
 
@@ -86,5 +86,19 @@ describe('pgrstInList (#32)', () => {
   });
   it('handles an empty list', () => {
     expect(pgrstInList([])).toBe('()');
+  });
+});
+
+describe('formatInr (#41)', () => {
+  it('uses lakhs, thousands, or plain rupees', () => {
+    expect(formatInr(600_000)).toBe('₹6L');
+    expect(formatInr(450_000)).toBe('₹4.5L');
+    expect(formatInr(15_000)).toBe('₹15k');
+    expect(formatInr(500)).toBe('₹500');          // was "₹1k" / "₹0k"
+  });
+  it('formats ranges with a suffix', () => {
+    expect(formatInrRange(10_000, 15_000, '/mo')).toBe('₹10k–₹15k/mo');
+    expect(formatInrRange(250, 250, '/hr')).toBe('₹250/hr');
+    expect(formatInrRange(600_000, null, ' PA')).toBe('₹6L PA');
   });
 });

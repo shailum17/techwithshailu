@@ -27,7 +27,7 @@ import { SITE_URL } from '@/lib/site';
 import { fetchWithTimeout } from '@/lib/http';
 import { getAutoFetchEnabled } from '@/lib/settings';
 import {
-  applyFetchFilters, chunk, dedupeKey, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
+  applyFetchFilters, chunk, dedupeKey, formatInrRange, jsearchDatePosted, normalizeJobType, parseFetchFilters, pgrstInList, todayInIndia,
 } from '@/lib/jobPipeline';
 
 export const dynamic  = 'force-dynamic';
@@ -178,11 +178,7 @@ async function fetchUnstop(query: string): Promise<Job[]> {
       if (stipend?.min) {
         const unit = (stipend.unit ?? '').toLowerCase().includes('month') ? '/mo' :
                      (stipend.unit ?? '').toLowerCase().includes('year')  ? ' PA' : '';
-        if (stipend.max && stipend.max !== stipend.min) {
-          salary = `₹${(stipend.min / 1000).toFixed(0)}k–₹${(stipend.max / 1000).toFixed(0)}k${unit}`;
-        } else {
-          salary = `₹${(stipend.min / 1000).toFixed(0)}k${unit}`;
-        }
+        salary = formatInrRange(Number(stipend.min), stipend.max ? Number(stipend.max) : null, unit);
       } else if (i.salary) {
         salary = i.salary; // plain string fallback
       }
@@ -258,14 +254,7 @@ async function fetchAdzuna(query: string, maxDays = 30): Promise<Job[]> {
         const min = Number(j.salary_min);
         const max = j.salary_max ? Number(j.salary_max) : null;
         // Adzuna India returns annual INR values
-        const fmtInr = (v: number) => v >= 100000
-          ? `₹${(v / 100000).toFixed(1).replace(/\.0$/, '')}L`
-          : v >= 1000
-          ? `₹${(v / 1000).toFixed(0)}k`
-          : `₹${v}`;
-        salary = (max && max !== min)
-          ? `${fmtInr(min)}–${fmtInr(max)} PA`
-          : `${fmtInr(min)} PA`;
+        salary = formatInrRange(min, max, ' PA');
       }
       // Fallback: extract from description text
       if (!salary) salary = extractSalaryFromText(j.description ?? '');
@@ -378,13 +367,7 @@ async function fetchOneRapidQuery(query: string, key: string, datePosted: string
                           : '';
 
         if (currency === 'INR') {
-          // Convert to lakhs if ≥ 1L
-          const fmtInr = (v: number) => v >= 100000
-            ? `₹${(v / 100000).toFixed(1).replace(/\.0$/, '')}L`
-            : `₹${(v / 1000).toFixed(0)}k`;
-          salary = max && max !== min
-            ? `${fmtInr(min)}–${fmtInr(max)}${periodLabel}`
-            : `${fmtInr(min)}${periodLabel}`;
+          salary = formatInrRange(min, max, periodLabel);
         } else {
           // USD or other — show as-is with currency symbol
           const sym = currency === 'USD' ? '$' : currency + ' ';

@@ -95,6 +95,22 @@ export function pgrstInList(values: readonly string[]): string {
   return `(${values.map(v => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`;
 }
 
+/**
+ * Short rupee amount for job cards: lakhs from 1,00,000 (₹6L, ₹4.5L),
+ * thousands from 1,000 (₹15k), plain rupees below that (₹500, e.g. hourly).
+ */
+export function formatInr(v: number): string {
+  if (!Number.isFinite(v) || v < 0) return '';
+  if (v >= 100_000) return `₹${(v / 100_000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (v >= 1_000)   return `₹${(v / 1_000).toFixed(0)}k`;
+  return `₹${Math.round(v)}`;
+}
+
+/** "₹15k–₹20k/mo" style range; one value when min = max or max is missing. */
+export function formatInrRange(min: number, max: number | null | undefined, suffix = ''): string {
+  return max && max !== min ? `${formatInr(min)}–${formatInr(max)}${suffix}` : `${formatInr(min)}${suffix}`;
+}
+
 /** Splits an array into chunks of at most `size` items. */
 export function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
