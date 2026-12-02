@@ -145,7 +145,7 @@ create table if not exists blogs (
   ) stored
 );
 
-create index if not exists blogs_slug_idx      on blogs(slug);
+-- (slug is already indexed by its unique constraint)
 create index if not exists blogs_fts_idx       on blogs using gin(fts);
 create index if not exists blogs_published_idx on blogs(published_at desc) where published = true;
 
@@ -197,7 +197,7 @@ create table if not exists users (
   updated_at   timestamptz not null default now()
 );
 
-create index if not exists users_email_idx   on users(email);
+-- (email is already indexed by its unique constraint)
 create index if not exists users_created_idx on users(created_at desc);
 
 

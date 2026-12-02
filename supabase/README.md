@@ -39,6 +39,8 @@ Run these files in order (SQL Editor, or `psql`):
    - `20261201000200_policy_cleanup.sql` — drops redundant `service role all …` and duplicate public-read
      policies, pins `update_updated_at()`'s `search_path`, and revokes public execute on `rls_auto_enable()`
      (Supabase advisor findings). Public read access is unchanged.
+   - `20261202000000_drop_redundant_indexes.sql` — drops two indexes that duplicate unique constraints and three
+     that no query uses (Supabase "unused index" findings). Deletes no data.
 3. `seed-roadmaps.sql` — optional roadmap content (safe to re-run).
 
 `rls_policies.sql` is an older, more detailed version of the RLS setup and overlaps with
