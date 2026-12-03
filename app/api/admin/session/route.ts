@@ -34,10 +34,18 @@ export async function POST(req: NextRequest) {
   const authError = await checkAdminKey(req, key);
   if (authError) return authError;
 
+  let epoch: number;
+  try {
+    epoch = await getSessionEpoch();
+  } catch (err) {
+    console.error('[POST /api/admin/session]', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+  }
+
   const res = NextResponse.json({ ok: true });
   res.cookies.set(
     ADMIN_SESSION_COOKIE,
-    createSessionToken(process.env.ADMIN_SECRET as string, Date.now(), await getSessionEpoch()),
+    createSessionToken(process.env.ADMIN_SECRET as string, Date.now(), epoch),
     sessionCookieOptions(ADMIN_SESSION_TTL_SECONDS),
   );
   return res;

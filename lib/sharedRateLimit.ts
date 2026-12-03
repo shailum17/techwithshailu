@@ -32,6 +32,11 @@ function hashedKey(prefix: string, ip: string): string {
   return `${prefix}:${createHmac('sha256', rateLimitSalt()).update(ip).digest('base64url').slice(0, 32)}`;
 }
 
+/** Stable, non-reversible id for the caller (HMAC of the client IP), e.g. to record who voted. */
+export function hashedClient(req: NextRequest, purpose: string): string {
+  return hashedKey(purpose, clientIp(req));
+}
+
 function tooMany(limit: number, resetAt: Date): NextResponse {
   const retryAfter = Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000));
   return new NextResponse(JSON.stringify({ error: 'Too many requests. Please slow down.' }), {

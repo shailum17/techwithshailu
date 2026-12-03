@@ -17,6 +17,8 @@ import { createHash } from 'crypto';
 import { checkAdminAuth } from '@/lib/adminAuth';
 
 const UPLOAD_FOLDER = 'techwithshailu';
+/** Raster image formats the admin may upload (no SVG: it can carry script). */
+const ALLOWED_FORMATS = 'jpg,jpeg,png,webp,gif,avif';
 
 export async function POST(req: NextRequest) {
   const authError = await checkAdminAuth(req);
@@ -38,8 +40,12 @@ export async function POST(req: NextRequest) {
 
   // Cloudinary signature: SHA-1 of the alphabetically sorted params
   // ("key=value" joined by "&") followed directly by the API secret.
-  const toSign    = `folder=${UPLOAD_FOLDER}&timestamp=${timestamp}`;
+  // allowed_formats is signed too, so the signature can't be reused to
+  // upload SVG (scriptable), HTML or other non-raster files (#69).
+  const toSign    = `allowed_formats=${ALLOWED_FORMATS}&folder=${UPLOAD_FOLDER}&timestamp=${timestamp}`;
   const signature = createHash('sha1').update(toSign + apiSecret).digest('hex');
 
-  return NextResponse.json({ cloudName, apiKey, timestamp, folder: UPLOAD_FOLDER, signature });
+  return NextResponse.json({
+    cloudName, apiKey, timestamp, folder: UPLOAD_FOLDER, allowedFormats: ALLOWED_FORMATS, signature,
+  });
 }

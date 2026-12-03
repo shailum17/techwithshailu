@@ -297,7 +297,8 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
           </span>
 
           <a
-            href={url}
+            // Only http(s): a javascript:/data: url in an old or hand-edited row stays inert (#66)
+            href={safeHttpUrl(url) ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             onClick={e => e.stopPropagation()}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { safeHttpUrl } from '@/lib/validate';
 
 interface ToolCardProps {
   name: string;
@@ -32,6 +33,8 @@ const categoryAvatarBg: Record<string, { bg: string; color: string }> = {
 
 export default function ToolCard({ name, description, category, url, icon_url, is_free, is_featured, votes }: ToolCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
+  // Only http(s) URLs reach src/href, even for old or hand-edited rows (#66)
+  const iconSrc = safeHttpUrl(icon_url);
   const [upvoted, setUpvoted] = useState(false);
   const [localVotes, setLocalVotes] = useState(votes ?? 0);
 
@@ -89,9 +92,9 @@ export default function ToolCard({ name, description, category, url, icon_url, i
                      flex-shrink-0 group-hover:scale-110 transition-transform duration-200"
           style={{ background: avatar.bg, color: avatar.color }}
         >
-          {icon_url
+          {iconSrc
             // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={icon_url} alt={name} className="w-6 h-6 object-contain" />
+            ? <img src={iconSrc} alt={name} className="w-6 h-6 object-contain" />
             : name.slice(0, 2)
           }
         </div>
@@ -143,7 +146,7 @@ export default function ToolCard({ name, description, category, url, icon_url, i
       <p className="text-ink-muted text-xs leading-relaxed line-clamp-2">{description}</p>
 
       {/* Lime Try Now */}
-      <a href={url} target="_blank" rel="noopener noreferrer"
+      <a href={safeHttpUrl(url) ?? undefined} target="_blank" rel="noopener noreferrer"
          className="text-xs py-2 text-center mt-auto rounded-xl font-semibold transition-all duration-200
                     active:scale-95 hover:shadow-lime-glow"
          style={{ background: '#A8E63D', color: '#000' }}

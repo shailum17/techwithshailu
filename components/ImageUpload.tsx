@@ -15,6 +15,7 @@ interface SignedParams {
   apiKey: string;
   timestamp: number;
   folder: string;
+  allowedFormats: string;
   signature: string;
 }
 
@@ -36,6 +37,7 @@ async function uploadToCloudinary(file: File): Promise<string> {
   fd.append('api_key', p.apiKey);
   fd.append('timestamp', String(p.timestamp));
   fd.append('folder', p.folder);
+  fd.append('allowed_formats', p.allowedFormats);   // must match the signed value
   fd.append('signature', p.signature);
 
   const res = await fetch(`https://api.cloudinary.com/v1_1/${p.cloudName}/image/upload`, {
@@ -56,7 +58,9 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
-    if (!file.type.startsWith('image/')) { setError('Only image files are allowed.'); return; }
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      setError('Only JPG, PNG, WebP, GIF or AVIF images are allowed.'); return;
+    }
     if (file.size > 5 * 1024 * 1024)    { setError('Max file size is 5 MB.'); return; }
     setError('');
     setUploading(true);
@@ -130,7 +134,7 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
                 style={{ display: 'none' }}
                 onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value=''; }}
               />

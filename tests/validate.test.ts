@@ -84,3 +84,13 @@ describe('compactCount (#43)', () => {
     expect(compactCount(12_345)).toBe('12.3K');
   });
 });
+
+describe('pgArrayLiteral (#65)', () => {
+  it('quotes the value as a single array element', async () => {
+    const { pgArrayLiteral } = await import('@/lib/validate');
+    expect(pgArrayLiteral('react')).toBe('{"react"}');
+    expect(pgArrayLiteral('C++, Java')).toBe('{"C++, Java"}');
+    expect(pgArrayLiteral('say "hi" {x}')).toBe('{"say \\"hi\\" {x}"}');
+    expect(pgArrayLiteral('a\\b')).toBe('{"a\\\\b"}');   // one backslash in, escaped out
+  });
+});

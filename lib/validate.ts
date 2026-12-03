@@ -98,6 +98,17 @@ export function isSlug(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 200 && SLUG_RE.test(value);
 }
 
+/**
+ * One-element Postgres array literal for a PostgREST `cs` (contains) filter,
+ * e.g. `{"C++, Java"}`. supabase-js `.contains(col, [v])` sends `{v}`
+ * unquoted, so a tag containing `,` matched the wrong posts and one with
+ * `"` or `{` made the filter unparseable (503). Use with
+ * `.filter(column, 'cs', pgArrayLiteral(value))`.
+ */
+export function pgArrayLiteral(value: string): string {
+  return `{"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
+}
+
 /** Canonical UUID (any version). */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

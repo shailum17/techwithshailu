@@ -2,11 +2,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const votes: Record<string, number> = {};
+const ledger = new Set<string>();   // models the tool_votes table
 const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
   if (fn === 'rate_limit_hit') return { data: null, error: { message: 'no db' } };   // → in-memory limiter
   const id = args.p_id as string;
   if (!(id in votes)) return { data: null, error: { code: 'P0002', message: 'tool not found' } };
-  votes[id] = Math.max(0, votes[id] + (args.p_delta as number));
+  const key = `${id}|${args.p_voter as string}`;
+  if (args.p_delta === 1 && !ledger.has(key)) { ledger.add(key); votes[id] += 1; }
+  if (args.p_delta === -1 && ledger.has(key)) { ledger.delete(key); votes[id] = Math.max(0, votes[id] - 1); }
   return { data: votes[id], error: null };
 });
 vi.mock('@/lib/supabase', () => ({ supabaseAdmin: { rpc: (f: string, a: Record<string, unknown>) => rpc(f, a) }, supabase: {} }));
@@ -22,7 +25,7 @@ const vote = (id: string, body: unknown, ip = `100.70.0.${++ipN}`) =>
     body: typeof body === 'string' ? body : JSON.stringify(body),
   }), { params: Promise.resolve({ id }) });
 
-beforeEach(() => { votes[TOOL] = 10; });
+beforeEach(() => { votes[TOOL] = 10; ledger.clear(); });
 
 describe('POST /api/tools/:id/vote (#51)', () => {
   it('saves an upvote and an undo', async () => {
@@ -33,12 +36,25 @@ describe('POST /api/tools/:id/vote (#51)', () => {
     expect(await (await vote(TOOL, { delta: -1 }, ip)).json()).toEqual({ votes: 10 });
   });
 
-  it('limits one IP to a vote and an undo per tool per day', async () => {
+  it('counts one upvote per visitor: a repeated +1 is a no-op (#62)', async () => {
     const ip = '100.70.9.2';
     const statuses = [];
     for (let i = 0; i < 3; i++) statuses.push((await vote(TOOL, { delta: 1 }, ip)).status);
-    expect(statuses).toEqual([200, 200, 429]);
-    expect(votes[TOOL]).toBe(12);
+    expect(statuses).toEqual([200, 200, 429]);   // the per-tool daily limit still applies
+    expect(votes[TOOL]).toBe(11);
+  });
+
+  it("a -1 without the visitor's own vote doesn't lower the count (#62)", async () => {
+    const ip = '100.70.9.3';
+    expect(await (await vote(TOOL, { delta: -1 }, ip)).json()).toEqual({ votes: 10 });
+    expect(await (await vote(TOOL, { delta: -1 }, ip)).json()).toEqual({ votes: 10 });
+  });
+
+  it('sends a hashed voter id, never the raw IP', async () => {
+    await vote(TOOL, { delta: 1 }, '100.70.9.4');
+    const args = rpc.mock.calls.filter(c => c[0] === 'vote_tool').at(-1)![1];
+    expect(typeof args.p_voter).toBe('string');
+    expect(String(args.p_voter)).not.toContain('100.70.9.4');
   });
 
   it('validates the id and delta', async () => {
