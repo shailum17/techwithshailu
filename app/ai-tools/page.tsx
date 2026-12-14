@@ -16,7 +16,7 @@ async function fetchTools(): Promise<AiTool[]> {
   try {
     const { data, error } = await supabase
       .from('tools')
-      .select('id, name, description, category, url, logo, icon_url, is_free, votes, is_featured, created_at')
+      .select('id, name, description, category, url, logo, icon_url, is_free, votes, is_featured, created_at, updated_at')
       .order('votes', { ascending: false });
 
     if (error) {

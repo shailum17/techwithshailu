@@ -1,17 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { readIdSet, TOOL_VOTES_KEY } from '@/lib/localIdSet';
-import { saveVote, type Vote } from '@/lib/browserVote';
+import { restoreVote, saveVote, type Vote } from '@/lib/browserVote';
 
-export default function VoteButton({ id, name, votes }: { id: string; name: string; votes: number }) {
+export default function VoteButton({ id, name, votes, updatedAt }: {
+  id: string; name: string; votes: number; updatedAt: string;
+}) {
   const [confirmed, setConfirmed] = useState<Vote>({ pressed: false, count: votes });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    setConfirmed({ pressed: readIdSet(TOOL_VOTES_KEY).has(id), count: votes });
-  }, [id, votes]);
+    setConfirmed(restoreVote(id, votes, updatedAt));
+  }, [id, votes, updatedAt]);
 
   // Derive the preview from the last confirmation. A failed undo at zero
   // must restore zero, even though the preview can't go below zero.
@@ -24,7 +25,7 @@ export default function VoteButton({ id, name, votes }: { id: string; name: stri
     setPending(true);
     setError(false);
     try {
-      setConfirmed(await saveVote(id, !confirmed.pressed));
+      setConfirmed(await saveVote(id, !confirmed.pressed, updatedAt));
     } catch {
       setError(true);
     } finally {
