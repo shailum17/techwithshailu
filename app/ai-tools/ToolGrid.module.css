@@ -1,0 +1,16 @@
+@media (prefers-reduced-motion: no-preference) {
+  .enter {
+    animation: toolEnter 280ms ease-out backwards;
+  }
+
+  .enter:focus-within {
+    animation: none;
+  }
+}
+
+@keyframes toolEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}

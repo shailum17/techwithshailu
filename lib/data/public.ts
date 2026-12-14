@@ -40,28 +40,86 @@ interface JobQuery extends Partial<Omit<JobFilters, 'page'>> {
   offset?: number;
 }
 
-/** Shared by the page, API and homepage. Only the paginated UI needs a total. */
-export async function queryLiveJobs(opts: JobQuery, withTotal = false) {
-  const started = Date.now();
+function liveJobQuery(opts: JobQuery, signal: AbortSignal, useRpc: boolean, withTotal: boolean) {
+  const args = jobSearchArgs(opts);
   const count = withTotal ? 'exact' as const : undefined;
   const columns = opts.columns ?? '*';
-  const filtered = opts.q || opts.locations?.length || opts.batchYears?.length;
-  const source = filtered
-    ? supabase.rpc('filter_jobs', jobSearchArgs(opts), { count }).select(columns)
+  const source = useRpc
+    ? supabase.rpc('filter_jobs', args, { count }).select(columns)
     : supabase.from('jobs').select(columns, { count });
 
   let query = source.eq('status', 'live').or(openDeadlineFilter())
-    .abortSignal(AbortSignal.timeout(JOB_TIMEOUT_MS)).retry(false);
+    .abortSignal(signal).retry(false);
+  if (!useRpc) {
+    // Only simple place names can enter PostgREST's raw OR syntax.
+    if (args.p_locations.length && simpleLocations(args.p_locations)) {
+      query = query.or(args.p_locations.map(loc => `location.ilike.*${loc}*`).join(','));
+    }
+    const years = args.p_years.map(year => `batch_year.eq.${year}`);
+    if (args.p_from_year !== null) years.push(`batch_year.gte.${args.p_from_year}`);
+    if (years.length) query = query.or(years.join(','));
+  }
   if (opts.jobType) query = query.eq('type', opts.jobType);
   if (opts.featured) query = query.eq('is_featured', true);
   query = opts.sort === 'deadline'
     ? query.order('deadline', { ascending: true, nullsFirst: false })
     : query.order('created_at', { ascending: false });
-  query = query.order('id', { ascending: true });
+  return query.order('id', { ascending: true });
+}
+
+function simpleLocations(locations: string[]) {
+  return locations.every(location => /^[a-zA-Z0-9 -]+$/.test(location));
+}
+
+// Older projects may not yet expose filter_jobs. Scan ordered, bounded batches
+// under the original timeout so literal tag/description matches survive paging.
+async function searchWithoutRpc(opts: JobQuery, signal: AbortSignal, withTotal: boolean) {
+  const term = opts.q?.toLowerCase();
+  const locations = opts.locations?.map(loc => loc.toLowerCase()) ?? [];
+  const from = opts.offset ?? 0;
+  const jobs: JobRow[] = [];
+  const addDescription = term && opts.columns === JOB_LIST_COLUMNS;
+  const scan = addDescription ? { ...opts, columns: JOB_LIST_COLUMNS + ',description' } : opts;
+  let total = 0;
+  let offset = 0;
+  const batchSize = 200;
+  let candidates: number | null = null;
+  while (true) {
+    const { data, error, count } = await liveJobQuery(scan, signal, false, offset === 0)
+      .range(offset, offset + batchSize - 1);
+    if (error?.code === 'PGRST103' && offset > 0) break;
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Invalid job list response');
+    if (!data.length) break;
+    if (count != null) candidates = count;
+    for (const job of data as unknown as JobRow[]) {
+      if (locations.length && !locations.some(loc => job.location?.toLowerCase().includes(loc))) continue;
+      if (term && ![job.title, job.company, job.location, job.description, ...(job.tags ?? [])]
+        .some(value => value?.toLowerCase().includes(term))) continue;
+      total++;
+      if (total <= from || (opts.limit && jobs.length >= opts.limit)) continue;
+      const row = { ...job };
+      if (addDescription) delete row.description;
+      jobs.push(row);
+      if (!withTotal && jobs.length === opts.limit) return { jobs, total: jobs.length };
+    }
+    offset += data.length;
+    if (candidates === null ? data.length < batchSize : offset >= candidates) break;
+  }
+  return { jobs, total: withTotal ? total : jobs.length };
+}
+
+/** Shared by the page, API and homepage. Only the paginated UI needs a total. */
+export async function queryLiveJobs(opts: JobQuery, withTotal = false) {
+  const started = Date.now();
+  const signal = AbortSignal.timeout(JOB_TIMEOUT_MS);
+  const useRpc = !!opts.q || !simpleLocations(opts.locations ?? []);
+  let query = liveJobQuery(opts, signal, useRpc, withTotal);
 
   const from = opts.offset ?? 0;
   if (opts.limit) query = query.range(from, from + opts.limit - 1);
   const { data, error, count: total } = await query;
+  if (useRpc && error?.code === 'PGRST202') return searchWithoutRpc(opts, signal, withTotal);
   // PostgREST can return 416 for a bookmarked page that no longer exists.
   if (error?.code === 'PGRST103' && from > 0) return { jobs: [], total: 0 };
   if (error) throw error;
