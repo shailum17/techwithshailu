@@ -8,6 +8,7 @@ vi.mock('@/lib/supabase', async () => {
 });
 
 import { GET as jobs } from '@/app/api/jobs/route';
+import JobsPage from '@/app/jobs/(list)/page';
 import { GET as tools } from '@/app/api/tools/route';
 import { GET as blogs } from '@/app/api/blogs/route';
 import { GET as roadmaps } from '@/app/api/roadmaps/route';
@@ -69,6 +70,53 @@ describe('GET /api/admin/logs', () => {
       expect(db.of('limit').at(-1)?.args[0]).toBe(expected);
     },
   );
+});
+
+describe('job filters without the search migration', () => {
+  const missingRpc = { data: null, error: { code: 'PGRST202' } };
+
+  it('filters the jobs table directly for repeated location and batch selections', async () => {
+    db.queue({ data: [], count: 0, error: null });
+    const page = await JobsPage({ searchParams: Promise.resolve({
+      location: ['Remote', 'Bengaluru'], batch_year: ['2026', '2029+'], type: 'Internship',
+    }) });
+    expect(page.props.total).toBe(0);
+    expect(db.of('from').map(c => c.table)).toEqual(['jobs']);
+    expect(db.of('eq').map(c => c.args)).toEqual([['status', 'live'], ['type', 'Internship']]);
+    expect(db.of('or').map(c => c.args[0])).toEqual([
+      expect.stringMatching(/^deadline\.is\.null,deadline\.gte\./),
+      'location.ilike.*Remote*,location.ilike.*Bengaluru*',
+      'batch_year.eq.2026,batch_year.gte.2029',
+    ]);
+  });
+
+  it('counts literal matches across database batches before slicing the visible page', async () => {
+    const first = Array.from({ length: 24 }, (_, id) => ({ id, tags: ['C++'] }));
+    db.queue(missingRpc,
+      { data: [...first, { id: 24, title: 'C', tags: null }], count: 26 },
+      { data: [{ id: 25, description: 'Uses C++' }] },
+    );
+    const page = await JobsPage({ searchParams: Promise.resolve({ q: 'c++', page: '2' }) });
+    expect(page.props.total).toBe(25);
+    expect(page.props.jobs).toEqual([{ id: 25 }]);
+    expect(db.of('range').at(-1)?.args[0]).toBe(25);
+    expect(db.of('abortSignal').every(c => c.args[0] === db.of('abortSignal')[0].args[0])).toBe(true);
+  });
+
+  it('keeps punctuation literal and preserves the API response when the RPC is missing', async () => {
+    const match = { id: 'one', location: 'Pune, India', description: '100% remote' };
+    db.queue(missingRpc, { data: [match, { ...match, location: 'Pune' }, { ...match, description: '100' }] });
+    const response = await jobs(get('/api/jobs?location=Pune%2C%20India&q=100%25'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([match]);
+    expect(db.of('or').every(c => !String(c.args[0]).includes('Pune'))).toBe(true);
+  });
+
+  it('does not silently drop filters on a database failure', async () => {
+    db.queue(missingRpc, { data: null, error: { code: 'timeout' } });
+    const response = await jobs(get('/api/jobs?q=intern'));
+    expect(response.status).toBe(503);
+  });
 });
 
 describe('public lists are always bounded', () => {

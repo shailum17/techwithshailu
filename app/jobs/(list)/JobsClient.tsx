@@ -2,12 +2,13 @@
 
 import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { BOOKMARKS_KEY, readIdSet, setIdInSet } from '@/lib/localIdSet';
-import { motion, AnimatePresence, type Variants } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { safeHttpUrl } from '@/lib/validate';
 import { useRouter } from 'next/navigation';
 import { JOB_TYPES } from '@/lib/jobPipeline';
 import { batchYearOptions, jobsHref, JOBS_PER_PAGE, SEARCH_LENGTH, type JobFilters } from '@/lib/jobFilters';
+import styles from './JobGrid.module.css';
 
 export interface Job {
   id: string;
@@ -443,16 +444,6 @@ export default function JobsClient({ jobs, total, filters: initial }: {
   }
   const filterProps = { filters: { ...filters, q }, search, update, clear };
 
-  /* #7 Stagger variants */
-  const containerVariants = {
-    hidden:  {},
-    visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
-  };
-  const cardVariants: Variants = {
-    hidden:  { opacity: 0, y: 24, scale: 0.96 },
-    visible: { opacity: 1, y: 0,  scale: 1, transition: { duration: 0.35, ease: 'easeOut' } },
-  };
-
   const activeFilterCount = (locations.length > 0 ? 1 : 0)
     + (batchYears.length > 0 ? 1 : 0)
     + (jobType ? 1 : 0)
@@ -542,19 +533,20 @@ export default function JobsClient({ jobs, total, filters: initial }: {
                       className="btn-lime inline-block text-sm py-2 px-6">Try again</a>
                   </div>
                 ) : jobs.length > 0 ? (
-                  <motion.div
-                    key="results"
-                    variants={containerVariants}
-                    initial="hidden"
-                    animate="visible"
-                    className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
-                  >
-                    {jobs.map(job => (
-                      <motion.div key={job.id} variants={cardVariants}>
-                        <JobCard job={job} />
-                      </motion.div>
-                    ))}
-                  </motion.div>
+                  <div key="results" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                    {jobs.map((job, index) => {
+                      const animate = index < 6;
+                      return (
+                        <div
+                          key={job.id}
+                          className={animate ? styles.enter : undefined}
+                          style={animate ? { animationDelay: `${index * 40}ms` } : undefined}
+                        >
+                          <JobCard job={job} />
+                        </div>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <motion.div
                     key="empty"
@@ -567,6 +559,15 @@ export default function JobsClient({ jobs, total, filters: initial }: {
                     </p>
                     {page > 1 ? (
                       <Link href={jobsHref(filters)} className="text-lime underline">Go to the first page</Link>
+                    ) : batchYears.length > 0 ? (
+                      <>
+                        <p className="text-white/75 text-sm mb-4">
+                          Jobs without a listed batch year are excluded when you select a year.
+                        </p>
+                        <button onClick={() => update({ batchYears: [] })} className="btn-lime text-sm py-2 px-6">
+                          Show all batch years
+                        </button>
+                      </>
                     ) : (
                       <>
                         <p className="text-white/75 text-sm mb-4">Try adjusting your filters.</p>
