@@ -13,7 +13,7 @@ interface JobCardProps {
   salary?: string;
   batch_year?: number;
   deadline?: string | Date;
-  tags?: string[];
+  tags?: string[] | null;
   is_featured?: boolean;
   createdAt?: string | Date;
   created_at?: string | Date;
@@ -274,7 +274,7 @@ export default function JobCard({
                   d="M12 14l9-5-9-5-9 5 9 5zm0 0v6m-4-4.5l4 2.5 4-2.5" />
               </svg>
               <span className="truncate">
-                {batch_year ? `Batch ${batch_year}` : 'All batches'}
+                {batch_year ? `Batch ${batch_year}` : 'Batch not specified'}
               </span>
             </span>
 
@@ -317,7 +317,7 @@ export default function JobCard({
           </div>
 
           {/* ── Tags ── */}
-          {tags.length > 0 && (
+          {tags && tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-3 pt-3"
                  style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
               {tags.slice(0, 3).map(tag => (

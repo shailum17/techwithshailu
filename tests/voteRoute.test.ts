@@ -17,12 +17,13 @@ vi.mock('@/lib/supabase', () => ({ supabaseAdmin: { rpc: (f: string, a: Record<s
 import { POST } from '@/app/api/tools/[id]/vote/route';
 
 const TOOL = '11111111-1111-4111-8111-111111111111';
+const browserId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 let ipN = 0;
 const vote = (id: string, body: unknown, ip = `100.70.0.${++ipN}`) =>
   POST(new NextRequest(`http://localhost/api/tools/${id}/vote`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
+    body: typeof body === 'string' ? body : JSON.stringify({ browserId, ...(body as object) }),
   }), { params: Promise.resolve({ id }) });
 
 beforeEach(() => { votes[TOOL] = 10; ledger.clear(); });
@@ -50,15 +51,37 @@ describe('POST /api/tools/:id/vote (#51)', () => {
     expect(await (await vote(TOOL, { delta: -1 }, ip)).json()).toEqual({ votes: 10 });
   });
 
+  it('separates browsers sharing one IP and preserves votes when moving networks', async () => {
+    const ip = '100.70.9.5';
+    const second = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+    await vote(TOOL, { delta: 1 }, ip);
+    await vote(TOOL, { delta: 1, browserId: second }, ip);
+    expect(votes[TOOL]).toBe(12);
+    await vote(TOOL, { delta: 1 });
+    expect(votes[TOOL]).toBe(12);
+    await vote(TOOL, { delta: -1 }, ip);
+    await vote(TOOL, { delta: -1 }, ip);
+    expect(votes[TOOL]).toBe(11);
+  });
+
+  it('allows retries of both directions on one IP without changing the legacy total', async () => {
+    for (const delta of [1, 1, -1, -1]) {
+      const res = await vote(TOOL, { delta }, '100.70.9.6');
+      expect(await res.json()).toEqual({ votes: delta === 1 ? 11 : 10 });
+    }
+  });
+
   it('sends a hashed voter id, never the raw IP', async () => {
     await vote(TOOL, { delta: 1 }, '100.70.9.4');
     const args = rpc.mock.calls.filter(c => c[0] === 'vote_tool').at(-1)![1];
-    expect(typeof args.p_voter).toBe('string');
+    expect(args.p_voter).toMatch(/^browser:/);
+    expect(args.p_voter).not.toContain(browserId);
     expect(String(args.p_voter)).not.toContain('100.70.9.4');
   });
 
   it('validates the id and delta', async () => {
     expect((await vote('not-a-uuid', { delta: 1 })).status).toBe(404);
+    expect((await vote(TOOL, { delta: 1, browserId: 'bad' })).status).toBe(400);
     expect((await vote(TOOL, { delta: 5 })).status).toBe(400);
     expect((await vote(TOOL, '{bad')).status).toBe(400);
     expect((await vote('22222222-2222-4222-8222-222222222222', { delta: 1 })).status).toBe(404);

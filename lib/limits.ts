@@ -11,5 +11,5 @@ export const SUBSCRIBE_LIMIT_PER_HOUR = 30;
 /** Tool votes per IP per hour, across all tools. */
 export const VOTE_LIMIT_PER_HOUR = 60;
 
-/** Vote changes per IP per tool per day (one upvote plus undoing it). */
+/** Requests per direction, IP and tool per day. Leave room for a retry and an undo. */
 export const VOTE_LIMIT_PER_TOOL_PER_DAY = 2;

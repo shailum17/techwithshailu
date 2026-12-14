@@ -3,10 +3,10 @@
  *
  * GET  /api/jobs  — list jobs (public, anon client, respects RLS)
  *   ?type=         filter by type (Job | Internship | Full-time)
- *   ?location=     ilike filter on location
- *   ?batch_year=   exact match
+ *   ?location=     repeat for multiple locations
+ *   ?batch_year=   repeat for exact years or use e.g. 2029%2B for later years
  *   ?featured=true is_featured = true
- *   ?q=            full-text search (title, company, description)
+ *   ?q=            literal search on title, company, location, description and tags
  *   ?sort=newest|deadline
  *   ?limit=        page size (default 50, max 100)
  *   ?offset=       rows to skip (paging)
@@ -16,6 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { parseJobFilters } from '@/lib/jobFilters';
 import { listLiveJobs } from '@/lib/data/public';
 import { checkAdminAuth } from '@/lib/adminAuth';
 import { rateLimit } from '@/lib/rateLimit';
@@ -29,21 +30,12 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const limit = searchParams.get('limit');
-    const batch = searchParams.get('batch_year');
-
-    // Same query the Server Components use (lib/data/public.ts)
-    const jobs = await listLiveJobs({
-      type:      searchParams.get('type') || undefined,
-      location:  searchParams.get('location') || undefined,
-      batchYear: batch ? Number(batch) : undefined,
-      featured:  searchParams.get('featured') === 'true',
-      q:         searchParams.get('q') || undefined,
-      sort:      searchParams.get('sort') === 'deadline' ? 'deadline' : 'newest',
-      // Always bounded: no ?limit means the default page, never the whole table
-      limit:     clampLimit(limit, LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT),
-      offset:    clampOffset(searchParams.get('offset')),
-    });
+    const filters = parseJobFilters(searchParams);
+    const limit = clampLimit(searchParams.get('limit'), LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT);
+    const offset = searchParams.has('offset')
+      ? clampOffset(searchParams.get('offset'), 2_000_000_000)
+      : (filters.page - 1) * limit;
+    const jobs = await listLiveJobs({ ...filters, limit, offset });
     return NextResponse.json(jobs);
   } catch (err) {
     console.error('[GET /api/jobs]', err);

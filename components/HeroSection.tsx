@@ -207,7 +207,7 @@ function HeroCharacter() {
   return (
     <div
       className="pointer-events-none absolute bottom-0 right-8 xl:right-16 z-10 hidden lg:block"
-      style={{ width: 220 }}
+      style={{ width: 260 }}
     >
       {/* Lime glow under character */}
       <div
@@ -219,72 +219,16 @@ function HeroCharacter() {
         transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
         style={{ willChange: 'transform' }}
       >
-      {/* Developer sitting at laptop — flat illustration style */}
-      <svg viewBox="0 0 220 230" fill="none" xmlns="http://www.w3.org/2000/svg" className="relative drop-shadow-[0_0_28px_rgba(168,230,61,0.2)]">
-
-        {/* ── Chair ── */}
-        <rect x="55" y="155" width="110" height="12" rx="6" fill="#1a1a1a" stroke="#2a2a2a" strokeWidth="1.5"/>
-        <rect x="62" y="108" width="11" height="49" rx="5" fill="#1a1a1a" stroke="#2a2a2a" strokeWidth="1.5"/>
-        <line x1="65" y1="167" x2="60" y2="225" stroke="#222" strokeWidth="5" strokeLinecap="round"/>
-        <line x1="155" y1="167" x2="160" y2="225" stroke="#222" strokeWidth="5" strokeLinecap="round"/>
-        <line x1="60" y1="225" x2="76" y2="225" stroke="#222" strokeWidth="4" strokeLinecap="round"/>
-        <line x1="160" y1="225" x2="144" y2="225" stroke="#222" strokeWidth="4" strokeLinecap="round"/>
-
-        {/* ── Person legs ── */}
-        <path d="M88 155 Q86 183 82 202 Q80 210 76 213" stroke="#A8E63D" strokeWidth="13" strokeLinecap="round" fill="none"/>
-        <path d="M122 155 Q124 183 128 202 Q130 210 134 213" stroke="#A8E63D" strokeWidth="13" strokeLinecap="round" fill="none"/>
-        <ellipse cx="74" cy="215" rx="13" ry="6" fill="#1a1a1a"/>
-        <ellipse cx="136" cy="215" rx="13" ry="6" fill="#1a1a1a"/>
-
-        {/* ── Laptop ── */}
-        <rect x="72" y="134" width="76" height="24" rx="5" fill="#111" stroke="#333" strokeWidth="1.5"/>
-        <rect x="76" y="92" width="68" height="44" rx="5" fill="#111" stroke="#A8E63D" strokeWidth="1.5"/>
-        <rect x="80" y="96" width="60" height="36" rx="3" fill="rgba(168,230,61,0.06)"/>
-        <line x1="84" y1="104" x2="106" y2="104" stroke="#A8E63D" strokeWidth="2" strokeLinecap="round"/>
-        <line x1="84" y1="111" x2="118" y2="111" stroke="rgba(168,230,61,0.45)" strokeWidth="1.5" strokeLinecap="round"/>
-        <line x1="88" y1="118" x2="113" y2="118" stroke="rgba(168,230,61,0.35)" strokeWidth="1.5" strokeLinecap="round"/>
-        <line x1="88" y1="125" x2="107" y2="125" stroke="rgba(168,230,61,0.25)" strokeWidth="1.5" strokeLinecap="round"/>
-        <rect x="109" y="125" width="2" height="7" rx="1" fill="#A8E63D" opacity="0.9"/>
-
-        {/* ── Torso ── */}
-        <rect x="82" y="88" width="56" height="50" rx="14" fill="#A8E63D"/>
-        <path d="M104 88 L110 100 L116 88" fill="#7ab82a"/>
-
-        {/* ── Arms ── */}
-        <path d="M138 106 Q148 118 144 136" stroke="#e8c49a" strokeWidth="11" strokeLinecap="round" fill="none"/>
-        <path d="M82 106 Q72 118 76 136" stroke="#e8c49a" strokeWidth="11" strokeLinecap="round" fill="none"/>
-        <ellipse cx="142" cy="139" rx="9" ry="7" fill="#e8c49a"/>
-        <ellipse cx="78" cy="139" rx="9" ry="7" fill="#e8c49a"/>
-
-        {/* ── Neck + Head ── */}
-        <rect x="104" y="70" width="12" height="20" rx="6" fill="#e8c49a"/>
-        <ellipse cx="110" cy="56" rx="28" ry="26" fill="#e8c49a"/>
-
-        {/* ── Hair ── */}
-        <path d="M83 48 Q84 24 110 24 Q136 24 137 48 Q130 36 110 38 Q90 36 83 48Z" fill="#1a0e00"/>
-        <path d="M83 48 Q80 58 84 66" stroke="#1a0e00" strokeWidth="4" strokeLinecap="round" fill="none"/>
-
-        {/* ── Face ── */}
-        <ellipse cx="100" cy="54" rx="4" ry="4.5" fill="white"/>
-        <ellipse cx="120" cy="54" rx="4" ry="4.5" fill="white"/>
-        <circle cx="101" cy="55" r="2.5" fill="#1a0e00"/>
-        <circle cx="121" cy="55" r="2.5" fill="#1a0e00"/>
-        <circle cx="102" cy="54" r="1" fill="white"/>
-        <circle cx="122" cy="54" r="1" fill="white"/>
-        <path d="M103 64 Q110 69 117 64" stroke="#c47a4a" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
-        <path d="M96 48 Q100 45 104 48" stroke="#1a0e00" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
-        <path d="M116 48 Q120 45 124 48" stroke="#1a0e00" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
-
-        {/* ── Headphones ── */}
-        <path d="M83 48 Q82 28 110 26 Q138 28 137 48" stroke="#333" strokeWidth="4" strokeLinecap="round" fill="none"/>
-        <rect x="79" y="46" width="9" height="11" rx="4" fill="#222" stroke="#A8E63D" strokeWidth="1"/>
-        <rect x="132" y="46" width="9" height="11" rx="4" fill="#222" stroke="#A8E63D" strokeWidth="1"/>
-
-        {/* ── Sparkles ── */}
-        <circle cx="178" cy="62" r="2.5" fill="#A8E63D" opacity="0.7"/>
-        <circle cx="28" cy="88" r="2" fill="#A8E63D" opacity="0.45"/>
-        <path d="M190 98 L191 101.5 L194.5 101.5 L192 103.5 L193 107 L190 105 L187 107 L188 103.5 L185.5 101.5 L189 101.5 Z" fill="#A8E63D" opacity="0.55"/>
-      </svg>
+      {/* unDraw "In the zone" (undraw.co), recoloured: public/illustrations/hero-in-the-zone.svg */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/illustrations/hero-in-the-zone.svg"
+        alt=""
+        aria-hidden="true"
+        width={260}
+        height={227}
+        className="relative block w-full h-auto drop-shadow-[0_0_28px_rgba(168,230,61,0.2)]"
+      />
       </motion.div>
     </div>
   );

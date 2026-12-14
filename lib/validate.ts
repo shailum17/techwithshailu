@@ -77,7 +77,7 @@ export const JOB_FIELDS = [
 
 export const TOOL_FIELDS = [
   'name', 'description', 'url', 'category', 'icon_url', 'logo',
-  'is_free', 'is_featured', 'votes',
+  'is_free', 'is_featured',
 ] as const;
 
 // category / read_time come from supabase/migrations/20261124000000_schema_sync.sql

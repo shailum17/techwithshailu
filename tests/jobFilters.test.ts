@@ -1,43 +1,32 @@
 import { describe, it, expect } from 'vitest';
-import { batchYearOptions, filterJobs, matchesBatch, matchesQuery } from '@/lib/jobFilters';
+import { batchYearOptions, jobSearchArgs, jobsHref, parseJobFilters } from '@/lib/jobFilters';
 
-const jobs = [
-  { title: 'React Developer Intern', company: 'Acme',   location: 'Bengaluru', type: 'Internship', batch_year: 2026, tags: ['react'] },
-  { title: 'Backend Engineer',       company: 'Globex', location: 'Remote',    type: 'Full-time',  batch_year: 2029, tags: ['node'] },
-  { title: 'Data Analyst',           company: 'Initech', location: 'pune',     type: 'Job',        batch_year: null, tags: [] },
-];
-const none = { q: '', locations: [], batchYears: [], jobType: '' };
-
-describe('job filters (#35)', () => {
-  it('returns everything with no filters', () => {
-    expect(filterJobs(jobs, none)).toHaveLength(3);
+describe('shared job filters', () => {
+  it('uses the same URL for server rendering and the API, including literal + and repeated values', () => {
+    const filters = parseJobFilters({
+      q: ' C++ ', location: ['Pune', 'Remote'], batch_year: ['2026', '2029+'],
+      sort: 'deadline', type: 'Internship', page: '4', featured: 'true',
+    });
+    const url = new URL(jobsHref(filters, 4), 'https://example.org');
+    expect(parseJobFilters(url.searchParams)).toEqual(filters);
+    expect(jobsHref(filters)).not.toContain('page=');
+    expect(jobSearchArgs(filters)).toEqual({
+      p_query: 'C++', p_locations: ['Pune', 'Remote'], p_years: [2026], p_from_year: 2029,
+    });
   });
 
-  it('search matches title, company, location and tags', () => {
-    expect(filterJobs(jobs, { ...none, q: 'globex' }).map(j => j.company)).toEqual(['Globex']);
-    expect(filterJobs(jobs, { ...none, q: 'node' }).map(j => j.company)).toEqual(['Globex']);
-    expect(filterJobs(jobs, { ...none, q: 'PUNE' }).map(j => j.company)).toEqual(['Initech']);
-    expect(matchesQuery(jobs[0], '  ')).toBe(true);
+  it('normalizes malformed and duplicated filters without sending NaN to the database', () => {
+    const filters = parseJobFilters({
+      batch_year: ['invalid', '2026+', '2027+', '2026+', '2025.5'], page: 'Infinity',
+      location: ['Pune', 'Pune', ' '], q: '  ',
+    });
+    expect(filters.page).toBe(1);
+    expect(jobSearchArgs(filters)).toEqual({ p_query: '', p_locations: ['Pune'], p_years: [], p_from_year: 2026 });
+    expect(jobsHref(parseJobFilters({}))).toBe('/jobs');
   });
 
-  it('location matching is case-insensitive', () => {
-    expect(filterJobs(jobs, { ...none, locations: ['Pune'] })).toHaveLength(1);
-  });
-
-  it('"N+" batch option matches N and later (it never matched anything before)', () => {
-    expect(matchesBatch(2029, '2028+')).toBe(true);
-    expect(matchesBatch(2028, '2028+')).toBe(true);
-    expect(matchesBatch(2027, '2028+')).toBe(false);
-    expect(matchesBatch(2026, '2026')).toBe(true);
-    expect(matchesBatch(null, '2026')).toBe(false);
-  });
-
-  it('batch options follow the current year', () => {
-    expect(batchYearOptions(new Date('2026-12-01'))).toEqual(['2026', '2027', '2028', '2029+']);
-  });
-
-  it('combines filters', () => {
-    expect(filterJobs(jobs, { ...none, jobType: 'Internship', batchYears: ['2026'] })).toHaveLength(1);
-    expect(filterJobs(jobs, { ...none, jobType: 'Job', batchYears: ['2026'] })).toHaveLength(0);
+  it('switches batch options at Indian midnight', () => {
+    expect(batchYearOptions(new Date('2026-12-31T18:29:59Z'))).toEqual(['2026', '2027', '2028', '2029+']);
+    expect(batchYearOptions(new Date('2026-12-31T18:30:00Z'))).toEqual(['2027', '2028', '2029', '2030+']);
   });
 });

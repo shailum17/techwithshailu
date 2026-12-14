@@ -371,7 +371,7 @@ A full pass over the code, git history and GitHub remote found no critical or hi
 
 **Checks:** `eslint .` clean, `tsc --noEmit` clean, **262 tests** pass (31 files), `next build` succeeds.
 
-**Needs migrations:** `20261203000000_tool_vote_ledger.sql` and `20261203000100_bump_session_epoch.sql`. Apply the vote migration **before** deploying: the API calls `vote_tool(uuid, int, text)` and voting returns 503 until it exists. The session code falls back to read-then-write until the epoch function exists.
+**Update, 14 December 2026** — The [rollout checks](AUDIT_ROLLOUT.md) supersede the session and vote behavior recorded below. The server now requires a valid migrated counter and atomic increment. Browser votes use a random browser ID.
 
 | # | Severity | Area | Issue |
 |---|---|---|---|

@@ -67,46 +67,43 @@ describe('/api/admin/session', () => {
     expect((await checkAdminAuth(r))?.status).toBe(503);
   });
 
-  it('a missing app_settings table still means epoch 0', async () => {
-    const token = createSessionToken(SECRET, Date.now(), 0);
-    db.queue({ data: null, error: { code: 'PGRST205', message: 'table not found' } });
-    const r = new NextRequest('https://techwithshailu.in/api/admin/x', {
-      headers: { cookie: `${ADMIN_SESSION_COOKIE}=${token}`, 'x-forwarded-for': '10.50.1.10' },
-    });
-    expect(await checkAdminAuth(r)).toBeNull();
+  it.each([
+    { data: null, error: { code: 'PGRST205', message: 'table not found' } },
+    { data: null, error: null },
+    { data: { value: {} }, error: null },
+    { data: { value: { epoch: '0' } }, error: null },
+    epochRow(-1), epochRow(1.2), epochRow(2147483648),
+  ])('refuses login and cookie access on unverifiable epoch %#', async row => {
+    db.queue(row, row);
+    const login = await POST(req('POST', { body: { key: SECRET } }));
+    expect(login.status).toBe(503);
+    expect(login.cookies.get(ADMIN_SESSION_COOKIE)).toBeUndefined();
+    const denied = await checkAdminAuth(req('GET', { cookie: createSessionToken(SECRET) }));
+    expect(denied?.status).toBe(503);
+    expect(await denied?.json()).toEqual({ error: 'Service temporarily unavailable' });
   });
 
-  it('fallback bump never restarts the epoch from 0 when its read fails (#64)', async () => {
-    const rpc = vi.spyOn(db.client, 'rpc').mockImplementation((async () =>
-      ({ data: null, error: { code: 'PGRST202', message: 'function not found' } })) as typeof db.client.rpc);
+  it.each([null, 0, '4', -1, 1.5, undefined])('does not emulate a failed or invalid increment (%s)', async data => {
+    const rpc = vi.spyOn(db.client, 'rpc').mockImplementation((async (fn: string) =>
+      fn === 'bump_session_epoch'
+        ? { data, error: data === undefined ? { code: 'PGRST202', message: 'missing function' } : null }
+        : { data: null, error: { message: 'no db' } }) as typeof db.client.rpc);
     try {
-      const token = createSessionToken(SECRET, Date.now(), 0);
-      db.queue(epochRow(0), { data: null, error: { code: '08006', message: 'connection failure' } });
-      const res = await DELETE(req('DELETE', { cookie: token }));
-      expect((await res.json()).revoked).toBe(false);
+      db.queue(epochRow(0));
+      const res = await DELETE(req('DELETE', { cookie: createSessionToken(SECRET) }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ ok: false, revoked: false, cleared: true });
+      expect(res.cookies.get(ADMIN_SESSION_COOKIE)?.maxAge).toBe(0);
       expect(db.of('upsert')).toHaveLength(0);
+      expect(db.of('from')).toHaveLength(1);
     } finally {
       rpc.mockRestore();
     }
   });
 
-  it('logout with a valid session bumps the epoch, revoking old tokens (fallback before the migration)', async () => {
-    const rpc = vi.spyOn(db.client, 'rpc').mockImplementation((async () =>
-      ({ data: null, error: { code: 'PGRST202', message: 'function not found' } })) as typeof db.client.rpc);
-    const token = createSessionToken(SECRET, Date.now(), 0);
-    db.queue(epochRow(0), epochRow(0), { data: null, error: null }); // auth read, bump read, upsert
-    const res = await DELETE(req('DELETE', { cookie: token }));
-    rpc.mockRestore();
-    expect((await res.json()).revoked).toBe(true);
-    const upsert = db.of('upsert')[0].args[0] as { key: string; value: { epoch: number } };
-    expect(upsert).toMatchObject({ key: 'admin_session', value: { epoch: 1 } });
-
-    // The same token is now rejected
+  it('rejects a second browser cookie after the epoch changes', async () => {
     db.queue(epochRow(1));
-    const r = new NextRequest('https://techwithshailu.in/api/admin/x', {
-      headers: { cookie: `${ADMIN_SESSION_COOKIE}=${token}`, 'x-forwarded-for': '10.50.1.1' },
-    });
-    expect((await checkAdminAuth(r))?.status).toBe(401);
+    expect((await checkAdminAuth(req('GET', { cookie: createSessionToken(SECRET) })))?.status).toBe(401);
   });
 
   it('logout without a session only clears the cookie', async () => {

@@ -6,7 +6,7 @@
  * One-time endpoint to populate the `tools` table from the seed data.
  * Requires admin auth header: x-admin-key: <ADMIN_SECRET>
  *
- * Uses upsert on `name` so it's safe to run multiple times.
+ * Skips existing names so reseeding cannot overwrite live vote totals.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       const batch = TOOLS_SEED.slice(i, i + BATCH);
       const { data, error } = await supabaseAdmin
         .from('tools')
-        .upsert(batch, { onConflict: 'name', ignoreDuplicates: false })
+        .upsert(batch, { onConflict: 'name', ignoreDuplicates: true })
         .select('id');
 
       if (error) {

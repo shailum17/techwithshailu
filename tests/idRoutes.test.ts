@@ -31,6 +31,23 @@ beforeEach(() => {
   db.reset();
 });
 
+describe('public job details', () => {
+  it('rejects malformed IDs before querying and returns 404 for an unknown or expired job', async () => {
+    expect((await call(jobs.GET, 'GET', 'nope')).status).toBe(404);
+    expect(db.of('from')).toHaveLength(0);
+    db.queue({ data: null, error: null });
+    expect((await call(jobs.GET, 'GET', ID)).status).toBe(404);
+    expect(db.of('or')[0].args[0]).toMatch(/^deadline\.is\.null,deadline\.gte\./);
+  });
+
+  it('returns 503 without database details on a timeout', async () => {
+    db.queue({ data: null, error: { message: 'internal timeout' } });
+    const res = await call(jobs.GET, 'GET', ID);
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain('internal timeout');
+  });
+});
+
 describe.each([
   ['jobs', jobs],
   ['tools', tools],

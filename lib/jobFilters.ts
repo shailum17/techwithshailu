@@ -1,56 +1,64 @@
-/**
- * lib/jobFilters.ts
- *
- * Client-side filtering for the /jobs page. Pure, so it can be unit-tested.
- * The page loads every open job once; these filters run in the browser.
- */
+import { JOB_TYPES, todayInIndia } from '@/lib/jobPipeline';
 
-export interface FilterableJob {
-  title: string;
-  company: string;
-  location: string;
-  type: string;
-  batch_year?: number | null;
-  tags?: string[] | null;
-}
+export const JOBS_PER_PAGE = 24;
+export const SEARCH_LENGTH = 160;
 
-export interface JobFilterState {
+export interface JobFilters {
   q: string;
   locations: string[];
   batchYears: string[];
   jobType: string;
+  featured: boolean;
+  sort: 'newest' | 'deadline';
+  page: number;
 }
 
-/** Batch-year options: this year and the next two, then "N+" for later batches. */
+export type JobParams = Record<string, string | string[] | undefined>;
+
 export function batchYearOptions(now: Date = new Date()): string[] {
-  const y = now.getFullYear();
+  const y = Number(todayInIndia(now).slice(0, 4));
   return [String(y), String(y + 1), String(y + 2), `${y + 3}+`];
 }
 
-/** True when the job's batch matches an option ("2028" exactly, or "2028+" = 2028 or later). */
-export function matchesBatch(batchYear: number | null | undefined, option: string): boolean {
-  if (!batchYear) return false;
-  if (option.endsWith('+')) return batchYear >= parseInt(option, 10);
-  return String(batchYear) === option;
+/** Next page searchParams and the API use the same repeated query parameters. */
+export function parseJobFilters(params: URLSearchParams | JobParams): JobFilters {
+  const all = (name: string) => {
+    if (params instanceof URLSearchParams) return params.getAll(name);
+    const value = params[name];
+    return Array.isArray(value) ? value : value ? [value] : [];
+  };
+  const first = (name: string) => all(name)[0]?.trim() ?? '';
+  const jobType = first('type');
+  const page = Number(first('page'));
+  return {
+    q: first('q').slice(0, SEARCH_LENGTH),
+    locations: [...new Set(all('location').map(s => s.trim().slice(0, 100)).filter(Boolean))].slice(0, 20),
+    batchYears: [...new Set(all('batch_year').filter(s => /^\d{4}\+?$/.test(s)))].slice(0, 20),
+    jobType: JOB_TYPES.some(t => t === jobType) ? jobType : '',
+    featured: first('featured') === 'true',
+    sort: first('sort') === 'deadline' ? 'deadline' : 'newest',
+    page: Number.isSafeInteger(page) && page > 0 && page <= 2_000_000_000 / 100 ? page : 1,
+  };
 }
 
-export function matchesLocation(location: string, option: string): boolean {
-  return location.toLowerCase().includes(option.toLowerCase());
+export function jobsHref(filters: JobFilters, page = 1) {
+  const params = new URLSearchParams();
+  if (filters.q.trim()) params.set('q', filters.q.trim());
+  for (const l of filters.locations) params.append('location', l);
+  for (const y of filters.batchYears) params.append('batch_year', y);
+  if (filters.jobType) params.set('type', filters.jobType);
+  if (filters.featured) params.set('featured', 'true');
+  if (filters.sort === 'deadline') params.set('sort', filters.sort);
+  if (page > 1) params.set('page', String(page));
+  return params.size ? `/jobs?${params}` : '/jobs';
 }
 
-/** Search text: title, company, location and tags (case-insensitive). */
-export function matchesQuery(job: FilterableJob, q: string): boolean {
-  const needle = q.trim().toLowerCase();
-  if (!needle) return true;
-  return [job.title, job.company, job.location, ...(job.tags ?? [])]
-    .some(v => (v ?? '').toLowerCase().includes(needle));
-}
-
-export function filterJobs<T extends FilterableJob>(jobs: T[], f: JobFilterState): T[] {
-  return jobs.filter(j =>
-    matchesQuery(j, f.q) &&
-    (f.locations.length === 0 || f.locations.some(l => matchesLocation(j.location, l))) &&
-    (f.batchYears.length === 0 || f.batchYears.some(y => matchesBatch(j.batch_year, y))) &&
-    (!f.jobType || j.type === f.jobType),
-  );
+export function jobSearchArgs({ q = '', locations = [], batchYears = [] }: Partial<JobFilters>) {
+  const later = batchYears.filter(y => y.endsWith('+')).map(y => Number(y.slice(0, -1)));
+  return {
+    p_query: q,
+    p_locations: locations,
+    p_years: batchYears.filter(y => !y.endsWith('+')).map(Number),
+    p_from_year: later.length ? Math.min(...later) : null,
+  };
 }

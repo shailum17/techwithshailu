@@ -41,28 +41,20 @@ Run these files in order (SQL Editor, or `psql`):
      (Supabase advisor findings). Public read access is unchanged.
    - `20261202000000_drop_redundant_indexes.sql` — drops two indexes that duplicate unique constraints and three
      that no query uses (Supabase "unused index" findings). Deletes no data.
+   - `20261203000000_tool_vote_ledger.sql` adds the unique tool and voter pair, preserves previous totals and replaces the earlier two-argument voting function.
+   - `20261203000100_bump_session_epoch.sql` introduces the server-only logout function.
+   - `20261214000000_strict_session_epoch.sql` initializes the admin counter and requires a valid row for each increment.
+   - `20261214000100_job_search.sql` adds the invoker-rights filter function and excludes closed jobs at the database boundary.
+   - `20261214000200_private_data.sql` removes obsolete subscriber policies and restricts private table privileges.
 3. `seed-roadmaps.sql` — optional roadmap content (safe to re-run).
 
-`rls_policies.sql` is an older, more detailed version of the RLS setup and overlaps with
-`migrations/20260915000000_enable_rls_policies.sql`. Running both is safe (each drops
-policies before recreating them), but the migration is the source of truth.
+`rls_policies.sql` is a legacy script. The migrations are authoritative for new installations and upgrades.
 
 ## Updating an existing database
 
-Every migration is idempotent.
+Apply **only unapplied migrations** in timestamp order. Some historical files delete duplicate pending listings or replace functions. Review those files and rehearse recovery on a restored copy before upgrading an older database. Never replay the entire history over an existing database.
 
-After applying, check that no public policy is wider than intended:
-
-```sql
-select tablename, policyname, roles, cmd, qual
-from pg_policies
-where schemaname = 'public'
-order by tablename, cmd;
-```
-
-On `jobs` the only `SELECT` policy for `anon`/`authenticated` should be `status = 'live'`, and on `blogs`
-`published = true`. Policies of the same command are OR-ed, so one `using (true)` cancels a stricter one. Run any file in `migrations/` that hasn't been applied
-yet, or use `supabase db push` if the project is linked with the Supabase CLI.
+See [the rollout checks](../docs/AUDIT_ROLLOUT.md) for the release sequence, verification SQL and local measurements.
 
 ## Adding changes
 

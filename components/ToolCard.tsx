@@ -1,9 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import VoteButton from '@/components/VoteButton';
+import { useRef } from 'react';
 import { safeHttpUrl } from '@/lib/validate';
 
 interface ToolCardProps {
+  id?: string;
   name: string;
   description: string;
   category: string;
@@ -31,12 +33,10 @@ const categoryAvatarBg: Record<string, { bg: string; color: string }> = {
   Research:     { bg: 'rgba(155,127,232,0.12)', color: '#9B7FE8' },
 };
 
-export default function ToolCard({ name, description, category, url, icon_url, is_free, is_featured, votes }: ToolCardProps) {
+export default function ToolCard({ id, name, description, category, url, icon_url, is_free, is_featured, votes }: ToolCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   // Only http(s) URLs reach src/href, even for old or hand-edited rows (#66)
   const iconSrc = safeHttpUrl(icon_url);
-  const [upvoted, setUpvoted] = useState(false);
-  const [localVotes, setLocalVotes] = useState(votes ?? 0);
 
   const colorClass = categoryColors[category] || 'text-ink-muted bg-surface-tertiary border-surface-border';
   const avatar = categoryAvatarBg[category] || { bg: 'rgba(255,255,255,0.05)', color: '#A0A0A0' };
@@ -55,13 +55,6 @@ export default function ToolCard({ name, description, category, url, icon_url, i
       cardRef.current.style.borderColor = 'rgba(255,255,255,0.08)';
       cardRef.current.style.boxShadow = '0 1px 4px rgba(0,0,0,0.4)';
     }
-  };
-
-  const handleUpvote = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (upvoted) { setLocalVotes(v => v - 1); setUpvoted(false); }
-    else { setLocalVotes(v => v + 1); setUpvoted(true); }
   };
 
   return (
@@ -129,19 +122,7 @@ export default function ToolCard({ name, description, category, url, icon_url, i
       </div>
 
       {/* Upvote */}
-      {localVotes > 0 && (
-        <button
-          onClick={handleUpvote}
-          className={`flex items-center gap-1 text-xs w-fit transition-colors ${
-            upvoted ? 'text-lime font-semibold' : 'text-ink-faint hover:text-lime'
-          }`}
-        >
-          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 4l8 16H4L12 4z" />
-          </svg>
-          <span>{(localVotes / 1000).toFixed(1)}K upvotes</span>
-        </button>
-      )}
+      {id && <VoteButton id={id} name={name} votes={votes ?? 0} />}
 
       <p className="text-ink-muted text-xs leading-relaxed line-clamp-2">{description}</p>
 

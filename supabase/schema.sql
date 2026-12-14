@@ -259,12 +259,8 @@ end $$;
 -- auth.uid() is not used. User identity is verified at the API layer
 -- via the x-admin-key header before supabaseAdmin is called.
 --
--- For the canonical, granular policy definitions see:
---   supabase/rls_policies.sql
--- The policies below are the initial bootstrap set. Run
--- rls_policies.sql to replace them with the full, per-operation
--- policies that also cover automation_logs and site_stats.
--- ───────────────────────────────────────────────────────────────
+-- Apply the timestamped migrations after this bootstrap schema.
+-- See supabase/README.md for the current deployment order.
 
 alter table jobs          enable row level security;
 alter table pending_jobs  enable row level security;
@@ -277,7 +273,7 @@ alter table users         enable row level security;
 
 -- Only live jobs are publicly readable (drafts / expired stay hidden)
 create policy "public read jobs"
-  on jobs for select using (status = 'live');
+  on jobs for select using (status = 'live' and (deadline is null or deadline >= (now() at time zone 'Asia/Kolkata')::date));
 
 -- All tools are publicly readable
 create policy "public read tools"
@@ -292,9 +288,7 @@ create policy "public read roadmaps"
   on roadmaps for select using (true);
 
 -- ── Service-role WRITE (Next.js API layer only) ────────────────
--- Uses `for all` as a bootstrap shorthand. Run rls_policies.sql to
--- replace these with separate INSERT / UPDATE / DELETE policies for
--- stricter least-privilege enforcement.
+-- The policy cleanup migration removes redundant server role policies.
 
 create policy "service role all jobs"
   on jobs for all using (auth.role() = 'service_role');
@@ -313,20 +307,7 @@ create policy "service role all roadmaps"
   on roadmaps for all using (auth.role() = 'service_role');
 
 -- ── Users table — sensitive; no public read ───────────────────
--- Anon users cannot enumerate subscribers.
--- Authenticated users (future Supabase Auth) see only their own row.
--- service_role has full access for the registration API.
-
-create policy "users: owner or service_role select"
-  on users for select
-  using (
-    auth.role() = 'service_role'
-    or (
-      auth.role() = 'authenticated'
-      and lower(email) = lower(auth.jwt() ->> 'email')
-    )
-  );
-
+-- The registration API uses service_role. Neither public role needs access.
 create policy "service role all users"
   on users for all using (auth.role() = 'service_role');
 

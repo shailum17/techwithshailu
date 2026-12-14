@@ -35,6 +35,17 @@ describe('sharedRateLimit', () => {
     expect(args).toMatchObject({ p_limit: 3, p_window_seconds: 120, p_peek: true });
   });
 
+  it('emits an alert without request identifiers for an invalid RPC result', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      rpc.mockResolvedValue({ data: [{}], error: null });
+      expect(await sharedRateLimit(req(), { prefix: 'vote:private-id' })).toBeNull();
+      expect(log).toHaveBeenCalledWith('shared_rate_limit_fallback', { scope: 'vote' });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('falls back to the in-memory limiter when the RPC fails', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'function rate_limit_hit does not exist' } });
     const opts = { limit: 2, windowMs: 60_000, prefix: 'fallback' };

@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { BOOKMARKS_KEY, readIdSet, setIdInSet } from '@/lib/localIdSet';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { safeHttpUrl } from '@/lib/validate';
-import { compareByDeadline } from '@/lib/jobPipeline';
-import { batchYearOptions, filterJobs, matchesBatch, matchesLocation } from '@/lib/jobFilters';
+import { useRouter } from 'next/navigation';
+import { JOB_TYPES } from '@/lib/jobPipeline';
+import { batchYearOptions, jobsHref, JOBS_PER_PAGE, SEARCH_LENGTH, type JobFilters } from '@/lib/jobFilters';
 
 export interface Job {
   id: string;
@@ -19,7 +20,6 @@ export interface Job {
   deadline?: string;
   tags?: string[];
   is_featured?: boolean;
-  createdAt?: string;
   created_at?: string;
   apply_link?: string;
   source?: string;
@@ -27,79 +27,8 @@ export interface Job {
 }
 
 const LOCATIONS   = ['Remote', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Noida', 'Delhi'];
-const BATCH_YEARS = batchYearOptions();
-const JOB_TYPES   = ['Job', 'Internship', 'Full-time'];
-/** Job cards rendered per "Show more" step. */
-const JOBS_PER_PAGE = 24;
-
-/* ─── #4 Custom lime checkbox ──────────────────────────────── */
-function LimeCheckbox({
-  checked,
-  onChange,
-  label,
-  count,
-}: {
-  checked: boolean;
-  onChange: () => void;
-  label: string;
-  count?: number;
-}) {
-  return (
-    <label className="flex items-center gap-2.5 py-1.5 cursor-pointer group select-none">
-      {/* Custom checkbox */}
-      <span
-        onClick={onChange}
-        className={`w-4 h-4 rounded flex-shrink-0 border-2 flex items-center justify-center
-                    transition-all duration-150 ${
-                      checked
-                        ? 'bg-lime border-lime'
-                        : 'border-white/20 bg-white/5 group-hover:border-lime/60'
-                    }`}
-      >
-        {checked && (
-          <svg className="w-2.5 h-2.5 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-        )}
-      </span>
-      <span className="text-sm text-white/60 group-hover:text-white transition-colors flex-1">
-        {label}
-      </span>
-      {count !== undefined && (
-        <span className="text-xs text-white/30 tabular-nums">{count}</span>
-      )}
-    </label>
-  );
-}
-
-/* ─── #4 Custom lime radio ─────────────────────────────────── */
-function LimeRadio({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: () => void;
-  label: string;
-}) {
-  return (
-    <label className="flex items-center gap-2.5 py-1.5 cursor-pointer group select-none">
-      <span
-        onClick={onChange}
-        className={`w-4 h-4 rounded-full flex-shrink-0 border-2 flex items-center justify-center
-                    transition-all duration-150 ${
-                      checked
-                        ? 'border-lime'
-                        : 'border-white/20 bg-white/5 group-hover:border-lime/60'
-                    }`}
-      >
-        {checked && <span className="w-2 h-2 rounded-full bg-lime" />}
-      </span>
-      <span className="text-sm text-white/60 group-hover:text-white transition-colors">
-        {label}
-      </span>
-    </label>
-  );
+function toggle(values: string[], item: string) {
+  return values.includes(item) ? values.filter(v => v !== item) : [...values, item];
 }
 
 /* ─── helpers ──────────────────────────────────────────────── */
@@ -201,11 +130,11 @@ function JobCard({ job }: { job: Job }) {
     setBookmarked(next);
     setIdInSet(BOOKMARKS_KEY, job.id, next);
   };
-  const jobIsNew = job.createdAt
-    ? Date.now() - new Date(job.createdAt).getTime() < 24 * 3600 * 1000
+  const jobIsNew = job.created_at
+    ? Date.now() - new Date(job.created_at).getTime() < 24 * 3600 * 1000
     : false;
   const isRemote    = job.location.toLowerCase().includes('remote');
-  const postedDate  = formatPostedDate(job.created_at ?? job.createdAt);
+  const postedDate  = formatPostedDate(job.created_at);
   const sourceLabel = getSourceLabel(job.apply_link, job.source);
   const applyHref   = safeHttpUrl(job.apply_link);
 
@@ -238,10 +167,10 @@ function JobCard({ job }: { job: Job }) {
         style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
         onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(168,230,61,0.35)')}
         onMouseLeave={e => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
-        aria-label="Bookmark"
+        aria-label={`Bookmark ${job.title} at ${job.company}`}
         aria-pressed={bookmarked}
       >
-        <svg className={`w-3.5 h-3.5 transition-colors ${bookmarked ? 'text-lime' : 'text-white/30 group-hover:text-white/60'}`}
+        <svg className={`w-3.5 h-3.5 transition-colors ${bookmarked ? 'text-lime' : 'text-white/60 group-hover:text-white/60'}`}
              fill={bookmarked ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
         </svg>
@@ -255,7 +184,7 @@ function JobCard({ job }: { job: Job }) {
           <CompanyAvatar logoUrl={job.logo_url} company={job.company} />
           <div className="min-w-0 flex-1 pt-0.5">
             <div className="flex items-center gap-2">
-              <p className="text-xs font-medium truncate flex-1" style={{ color: 'rgba(255,255,255,0.4)' }}>
+              <p className="text-xs font-medium truncate flex-1" style={{ color: 'rgba(255,255,255,0.7)' }}>
                 {job.company}
               </p>
               {jobIsNew && (
@@ -276,7 +205,7 @@ function JobCard({ job }: { job: Job }) {
 
         {/* ── Salary ── */}
         <div className="flex items-center gap-1.5 mb-3">
-          <svg className="w-3.5 h-3.5 flex-shrink-0" style={{ color: job.salary ? '#B49EF0' : 'rgba(255,255,255,0.2)' }}
+          <svg className="w-3.5 h-3.5 flex-shrink-0" style={{ color: job.salary ? '#B49EF0' : 'rgba(255,255,255,0.65)' }}
                fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
               d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -284,13 +213,13 @@ function JobCard({ job }: { job: Job }) {
           {job.salary ? (
             <span className="text-sm font-semibold" style={{ color: '#B49EF0' }}>{job.salary}</span>
           ) : (
-            <span className="text-xs" style={{ color: 'rgba(255,255,255,0.22)' }}>Not disclosed</span>
+            <span className="text-xs" style={{ color: 'rgba(255,255,255,0.65)' }}>Not disclosed</span>
           )}
         </div>
 
         {/* ── Info grid: location · eligibility · posted · source ── */}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs mb-4"
-             style={{ color: 'rgba(255,255,255,0.38)' }}>
+             style={{ color: 'rgba(255,255,255,0.7)' }}>
           <span className="flex items-center gap-1 truncate">
             <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -304,7 +233,7 @@ function JobCard({ job }: { job: Job }) {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M12 14l9-5-9-5-9 5 9 5zm0 0v6m-4-4.5l4 2.5 4-2.5" />
             </svg>
-            <span className="truncate">{job.batch_year ? `Batch ${job.batch_year}` : 'All batches'}</span>
+            <span className="truncate">{job.batch_year ? `Batch ${job.batch_year}` : 'Batch not specified'}</span>
           </span>
           {postedDate && (
             <span className="flex items-center gap-1 truncate">
@@ -346,12 +275,12 @@ function JobCard({ job }: { job: Job }) {
                style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
             {job.tags.slice(0, 3).map(tag => (
               <span key={tag} className="text-xs px-2 py-0.5 rounded-md"
-                    style={{ background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.35)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    style={{ background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.65)', border: '1px solid rgba(255,255,255,0.07)' }}>
                 {tag}
               </span>
             ))}
             {job.tags.length > 3 && (
-              <span className="text-xs px-2 py-0.5 rounded-md" style={{ color: 'rgba(255,255,255,0.22)' }}>
+              <span className="text-xs px-2 py-0.5 rounded-md" style={{ color: 'rgba(255,255,255,0.65)' }}>
                 +{job.tags.length - 3}
               </span>
             )}
@@ -380,7 +309,7 @@ function JobCard({ job }: { job: Job }) {
         <Link href={`/jobs/${job.id}`} onClick={e => e.stopPropagation()}
               className="flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg
                          transition-all duration-200 hover:text-lime"
-              style={{ color: 'rgba(255,255,255,0.4)', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
+              style={{ color: 'rgba(255,255,255,0.7)', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
               onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(168,230,61,0.3)'; }}
               onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255,255,255,0.08)'; }}>
           Details
@@ -393,138 +322,126 @@ function JobCard({ job }: { job: Job }) {
   );
 }
 
-/* ─── Sidebar filters panel ────────────────────────────────── */
-function FiltersPanel({
-  q, setQ, locations, toggleLoc, setLocations,
-  batchYears, toggleBatch, setBatchYears,
-  jobType, setJobType,
-  showMore, setShowMore,
-  clearAll, base,
-}: {
-  q: string; setQ: (v: string) => void;
-  locations: string[]; toggleLoc: (v: string) => void; setLocations: (v: string[]) => void;
-  batchYears: string[]; toggleBatch: (v: string) => void; setBatchYears: (v: string[]) => void;
-  jobType: string; setJobType: (v: string) => void;
-  showMore: boolean; setShowMore: (v: boolean) => void;
-  clearAll: () => void; base: Job[];
-}) {
-  const visibleLocs = showMore ? LOCATIONS : LOCATIONS.slice(0, 5);
+type FiltersProps = {
+  filters: JobFilters;
+  search: (term: string) => void;
+  update: (changes: Partial<JobFilters>) => void;
+  clear: () => void;
+  mobile?: boolean;
+};
+
+function FiltersPanel({ filters, search, update, clear, mobile }: FiltersProps) {
+  const { q, locations, batchYears, jobType, featured } = filters;
+  const [showMore, setShowMore] = useState(false);
+  const allLocations = [...new Set([...LOCATIONS, ...locations])];
+  const visible = showMore ? allLocations : allLocations.filter((l, i) => i < 5 || locations.includes(l));
+  const years = [...new Set([...batchYearOptions(), ...batchYears])];
+
   return (
-    <div className="rounded-2xl p-5 space-y-6"
-         style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 1px 4px rgba(0,0,0,0.3)' }}>
+    <div className="rounded-2xl p-5 space-y-5 bg-[#0E0E0E] border border-white/10 text-white/80">
       <div className="flex items-center justify-between">
-        <p className="font-poppins font-semibold text-white">Filters</p>
-        <button onClick={clearAll}
-          className="text-xs text-lime hover:text-lime-bright transition-colors font-medium">
-          Clear All
-        </button>
+        <h2 className="font-poppins font-semibold text-white">Filters</h2>
+        <button onClick={clear} className="text-sm text-lime py-1">Clear All</button>
       </div>
-
-      {/* Search */}
-      <div className="relative">
-        <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30"
-          fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-            d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" />
-        </svg>
-        <input type="text" value={q} onChange={e => setQ(e.target.value)}
-          placeholder="Search jobs..."
-          className="w-full rounded-lg pl-9 pr-3 py-2 text-white placeholder-white/30 text-sm
-                     focus:outline-none transition-colors"
-          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }} />
-      </div>
-
-      {/* Location */}
-      <div>
-        <p className="text-xs font-semibold text-white/40 uppercase tracking-[0.1em] mb-2">Location</p>
-        <LimeCheckbox
-          checked={locations.length === 0}
-          onChange={() => setLocations([])}
-          label="All Locations"
-          count={base.length}
-        />
-        {visibleLocs.map(l => (
-          <LimeCheckbox
-            key={l}
-            checked={locations.includes(l)}
-            onChange={() => toggleLoc(l)}
-            label={l}
-            count={base.filter(j => matchesLocation(j.location, l)).length}
-          />
+      <input type="search" value={q} maxLength={SEARCH_LENGTH} onChange={e => search(e.target.value)}
+        aria-label="Search jobs" placeholder="Search jobs..."
+        className="w-full rounded-lg px-3 py-2 text-white placeholder-white/60 text-base lg:text-sm bg-white/5 border border-white/25 focus-visible:outline-lime" />
+      {featured && (
+        <button onClick={() => update({ featured: false })} className="text-lime text-sm">Featured only ×</button>
+      )}
+      {[
+        { title: 'Location', options: visible, selected: locations, key: 'locations', all: 'All Locations' },
+        { title: 'Batch Year', options: years, selected: batchYears, key: 'batchYears', all: 'All Years' },
+      ].map(({ title, options, selected, key, all }) => (
+        <fieldset key={key} className="min-w-0">
+          <legend className="text-xs font-semibold uppercase tracking-wider mb-2">{title}</legend>
+          {['', ...options].map(value => (
+            <label key={value} className="flex items-center gap-2.5 min-h-10 lg:min-h-8 cursor-pointer text-sm hover:text-white">
+              <input type="checkbox" className="w-4 h-4 accent-lime focus-visible:outline-lime"
+                checked={value ? selected.includes(value) : !selected.length}
+                onChange={() => update({ [key]: value ? toggle(selected, value) : [] })} />
+              <span className="break-all">{value || all}</span>
+            </label>
+          ))}
+          {key === 'locations' && (
+            <button aria-expanded={showMore} onClick={() => setShowMore(!showMore)} className="text-sm text-lime py-1">
+              {showMore ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </fieldset>
+      ))}
+      <fieldset>
+        <legend className="text-xs font-semibold uppercase tracking-wider mb-2">Job Type</legend>
+        {['', ...JOB_TYPES].map(value => (
+          <label key={value} className="flex items-center gap-2.5 min-h-10 lg:min-h-8 cursor-pointer text-sm hover:text-white">
+            <input type="radio" name={mobile ? 'mobile-type' : 'job-type'} checked={jobType === value}
+              className="w-4 h-4 accent-lime focus-visible:outline-lime" onChange={() => update({ jobType: value })} />
+            {value || 'All Types'}
+          </label>
         ))}
-        <button onClick={() => setShowMore(!showMore)}
-          className="text-xs text-lime hover:text-lime-bright transition-colors mt-1 font-medium">
-          {showMore ? 'Show less' : 'Show more'}
-        </button>
-      </div>
-
-      {/* Batch year */}
-      <div>
-        <p className="text-xs font-semibold text-white/40 uppercase tracking-[0.1em] mb-2">Batch Year</p>
-        <LimeCheckbox
-          checked={batchYears.length === 0}
-          onChange={() => setBatchYears([])}
-          label="All Years"
-          count={base.length}
-        />
-        {BATCH_YEARS.map(y => (
-          <LimeCheckbox
-            key={y}
-            checked={batchYears.includes(y)}
-            onChange={() => toggleBatch(y)}
-            label={y}
-            count={base.filter(j => matchesBatch(j.batch_year, y)).length}
-          />
-        ))}
-      </div>
-
-      {/* Job type */}
-      <div>
-        <p className="text-xs font-semibold text-white/40 uppercase tracking-[0.1em] mb-2">Job Type</p>
-        <LimeRadio checked={jobType === ''} onChange={() => setJobType('')} label="All Types" />
-        {JOB_TYPES.map(t => (
-          <LimeRadio key={t} checked={jobType === t} onChange={() => setJobType(t)} label={t} />
-        ))}
-      </div>
+      </fieldset>
     </div>
   );
 }
 
-/* ─── Main component ────────────────────────────────────────── */
-export default function JobsClient({ initialJobs, initialParams }: {
-  initialJobs: Job[];
-  initialParams: { q?: string; type?: string; location?: string; batch_year?: string; sort?: string };
+export default function JobsClient({ jobs, total, filters: initial }: {
+  jobs: Job[];
+  total: number | null;
+  filters: JobFilters;
 }) {
-  const base = initialJobs;
-
-  const [q,          setQ]          = useState(initialParams.q || '');
-  const [locations,  setLocations]  = useState<string[]>(initialParams.location ? [initialParams.location] : []);
-  const [batchYears, setBatchYears] = useState<string[]>(initialParams.batch_year ? [initialParams.batch_year] : []);
-  const [jobType,    setJobType]    = useState(initialParams.type || '');
-  const [sort,       setSort]       = useState(initialParams.sort || 'newest');
-  const [showMore,   setShowMore]   = useState(false);
-
-  /* ─── #8 Mobile filter drawer state ─── */
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [filters, setFilters] = useOptimistic(initial);
+  const [draft, setDraft] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const toggleLoc   = (l: string) => setLocations(p => p.includes(l) ? p.filter(x => x !== l) : [...p, l]);
-  const toggleBatch = (y: string) => setBatchYears(p => p.includes(y) ? p.filter(x => x !== y) : [...p, y]);
-  const clearAll    = () => { setQ(''); setLocations([]); setBatchYears([]); setJobType(''); };
+  useEffect(() => {
+    const cancel = () => { clearTimeout(timer.current); setDraft(null); };
+    window.addEventListener('popstate', cancel);
+    return () => { clearTimeout(timer.current); window.removeEventListener('popstate', cancel); };
+  }, []);
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const dialog = drawer.current!;
+    dialog.showModal();
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnResize = () => { if (desktop.matches) dialog.close(); };
+    desktop.addEventListener('change', closeOnResize);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      desktop.removeEventListener('change', closeOnResize);
+      document.body.style.overflow = overflow;
+    };
+  }, [drawerOpen]);
 
-  // base holds every open job; URL params only seed the filter state, so
-  // changing or clearing a filter always works on the full list (#35)
-  const jobs = filterJobs(base, { q, locations, batchYears, jobType })
-    .sort((a, b) => sort === 'deadline'
-      ? compareByDeadline(a, b)   // undated jobs last
-      : (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const q = draft ?? filters.q;
+  const { locations, batchYears, jobType, sort, page } = filters;
+  const busy = pending || draft !== null;
+  const pages = Math.ceil((total ?? 0) / JOBS_PER_PAGE);
 
-  // Render in pages so a long list stays fast; any filter/sort change
-  // starts again from the first page
-  const filterKey = JSON.stringify([q, locations, batchYears, jobType, sort]);
-  const [shown, setShown] = useState({ key: filterKey, count: JOBS_PER_PAGE });
-  const visibleCount = shown.key === filterKey ? shown.count : JOBS_PER_PAGE;
-  const visibleJobs  = jobs.slice(0, visibleCount);
+  function update(changes: Partial<JobFilters>) {
+    clearTimeout(timer.current);
+    setDraft(null);
+    const next = { ...filters, q, ...changes, page: 1 };
+    startTransition(() => {
+      setFilters(next);
+      router.replace(jobsHref(next), { scroll: false });
+    });
+  }
+  function search(value: string) {
+    clearTimeout(timer.current);
+    setDraft(value);
+    timer.current = setTimeout(() => update({ q: value }), 180);
+  }
+  function clear() {
+    update({ q: '', locations: [], batchYears: [], jobType: '', featured: false });
+  }
+  const filterProps = { filters: { ...filters, q }, search, update, clear };
 
   /* #7 Stagger variants */
   const containerVariants = {
@@ -536,30 +453,17 @@ export default function JobsClient({ initialJobs, initialParams }: {
     visible: { opacity: 1, y: 0,  scale: 1, transition: { duration: 0.35, ease: 'easeOut' } },
   };
 
-  const filterProps = {
-    q, setQ,
-    locations,
-    toggleLoc,
-    setLocations,
-    batchYears,
-    toggleBatch,
-    setBatchYears,
-    jobType,
-    setJobType,
-    showMore, setShowMore, clearAll, base,
-  };
-
   const activeFilterCount = (locations.length > 0 ? 1 : 0)
     + (batchYears.length > 0 ? 1 : 0)
     + (jobType ? 1 : 0)
-    + (q ? 1 : 0);
+    + (q ? 1 : 0) + (filters.featured ? 1 : 0);
 
   return (
     <div className="pt-20 min-h-screen" style={{ background: '#080808' }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
         {/* Breadcrumb */}
-        <nav className="text-sm text-white/40 mb-6 flex items-center gap-2">
+        <nav className="text-sm text-white/70 mb-6 flex items-center gap-2">
           <Link href="/" className="hover:text-lime transition-colors">Home</Link>
           <span>/</span>
           <span className="text-white/70">Jobs</span>
@@ -569,7 +473,7 @@ export default function JobsClient({ initialJobs, initialParams }: {
 
           {/* ── Desktop sidebar ── */}
           <aside className="hidden lg:block w-64 flex-shrink-0">
-            <div className="sticky top-24">
+            <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
               <FiltersPanel {...filterProps} />
             </div>
           </aside>
@@ -578,24 +482,26 @@ export default function JobsClient({ initialJobs, initialParams }: {
           <div className="flex-1 min-w-0">
             <div className="mb-6">
               <h1 className="font-poppins font-bold text-2xl text-white">Explore Jobs</h1>
-              <p className="text-white/50 text-sm mt-1">
+              <p className="text-white/70 text-sm mt-1">
                 Discover opportunities and launch your dream career.
               </p>
             </div>
 
             {/* Results bar + mobile filter button */}
-            <div className="flex items-center justify-between mb-5 gap-3">
-              <div className="flex items-center gap-3">
-                <p className="text-white/40 text-sm">
-                  <span className="text-lime font-semibold">{jobs.length}</span>
-                  <span className="text-white/40"> jobs found</span>
+            <div className="flex flex-wrap items-center justify-between mb-5 gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <p role="status" className="text-white/75 text-sm">
+                  {busy ? 'Updating jobs…' : total === null ? 'Jobs unavailable' : (
+                    <><span className="text-lime font-semibold">{total}</span> {total === 1 ? 'job' : 'jobs'} found</>
+                  )}
                 </p>
 
                 {/* Mobile filter button */}
                 <button
+                  ref={opener} aria-haspopup="dialog" aria-expanded={drawerOpen}
                   onClick={() => setDrawerOpen(true)}
                   className="lg:hidden flex items-center gap-1.5 text-sm font-medium
-                             text-white/50 hover:text-white rounded-lg px-3 py-1.5
+                             text-white/70 hover:text-white rounded-lg px-3 py-1.5
                              transition-colors"
                   style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}
                 >
@@ -615,8 +521,9 @@ export default function JobsClient({ initialJobs, initialParams }: {
 
               <select
                 value={sort}
-                onChange={e => setSort(e.target.value)}
-                className="rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none cursor-pointer"
+                aria-label="Sort jobs"
+                onChange={e => update({ sort: e.target.value === 'deadline' ? 'deadline' : 'newest' })}
+                className="rounded-lg px-3 py-1.5 text-white text-sm focus-visible:outline-lime cursor-pointer"
                 style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.1)' }}
               >
                 <option value="newest">Most Recent</option>
@@ -624,112 +531,79 @@ export default function JobsClient({ initialJobs, initialParams }: {
               </select>
             </div>
 
-            {/* Results. The grid keeps one key, so typing in search or changing a
-                filter no longer re-mounts every card and replays the whole
-                stagger animation; only cards entering the list animate (#52). */}
-            <AnimatePresence mode="wait">
-              {jobs.length > 0 ? (
-                <motion.div
-                  key="results"
-                  variants={containerVariants}
-                  initial="hidden"
-                  animate="visible"
-                  className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
-                >
-                  {visibleJobs.map(job => (
-                    <motion.div key={job.id} variants={cardVariants}>
-                      <JobCard job={job} />
-                    </motion.div>
-                  ))}
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="empty"
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                  className="rounded-2xl p-12 text-center"
-                  style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)' }}
-                >
-                  <p className="font-poppins font-semibold text-white text-lg mb-2">
-                    No jobs found
-                  </p>
-                  <p className="text-white/50 text-sm mb-4">
-                    Try adjusting your filters.
-                  </p>
-                  <button onClick={clearAll} className="btn-lime text-sm py-2 px-6">
-                    Clear Filters
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {visibleCount < jobs.length && (
-              <div className="flex justify-center mt-8">
-                <button
-                  onClick={() => setShown({ key: filterKey, count: visibleCount + JOBS_PER_PAGE })}
-                  className="text-sm font-semibold py-2.5 px-6 rounded-xl text-white/80 hover:text-white transition-colors"
-                  style={{ border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)' }}
-                >
-                  Load more jobs ({jobs.length - visibleCount} more)
-                </button>
-              </div>
+            <div aria-busy={busy}>
+              <AnimatePresence mode="wait">
+                {total === null ? (
+                  <div key="error" role="alert" className="rounded-2xl p-10 text-center bg-[#0E0E0E]">
+                    <p className="font-semibold text-white">We couldn’t load jobs right now.</p>
+                    <p className="text-white/75 text-sm my-4">Your filters are saved. Please try again.</p>
+                    {/* A full request also works before hydration or after a failed transition. */}
+                    <a href={jobsHref({ ...filters, q }, page)}
+                      className="btn-lime inline-block text-sm py-2 px-6">Try again</a>
+                  </div>
+                ) : jobs.length > 0 ? (
+                  <motion.div
+                    key="results"
+                    variants={containerVariants}
+                    initial="hidden"
+                    animate="visible"
+                    className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
+                  >
+                    {jobs.map(job => (
+                      <motion.div key={job.id} variants={cardVariants}>
+                        <JobCard job={job} />
+                      </motion.div>
+                    ))}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="empty"
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                    className="rounded-2xl p-12 text-center"
+                    style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)' }}
+                  >
+                    <p className="font-poppins font-semibold text-white text-lg mb-2">
+                      {page > 1 ? 'This page is no longer available' : 'No jobs found'}
+                    </p>
+                    {page > 1 ? (
+                      <Link href={jobsHref(filters)} className="text-lime underline">Go to the first page</Link>
+                    ) : (
+                      <>
+                        <p className="text-white/75 text-sm mb-4">Try adjusting your filters.</p>
+                        <button onClick={clear} className="btn-lime text-sm py-2 px-6">Clear Filters</button>
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+            {!busy && total !== null && pages > 1 && (
+              <nav aria-label="Job pages" className="flex justify-center items-center gap-4 mt-8 text-sm text-white/80">
+                {page > 1 && <Link className="p-2 text-lime" href={jobsHref(filters, page - 1)}>Previous</Link>}
+                <span>Page {page} of {pages}</span>
+                {page < pages && <Link className="p-2 text-lime" href={jobsHref(filters, page + 1)}>Next</Link>}
+              </nav>
             )}
           </div>
         </div>
       </div>
 
-      {/* Mobile filter drawer */}
-      <AnimatePresence>
-        {drawerOpen && (
-          <>
-            <motion.div
-              key="backdrop"
-              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-black/60 z-40 lg:hidden"
-              onClick={() => setDrawerOpen(false)}
-            />
-            <motion.div
-              key="drawer"
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-              className="fixed bottom-0 left-0 right-0 z-50 lg:hidden rounded-t-3xl max-h-[85vh] overflow-y-auto"
-              style={{ background: '#0E0E0E', boxShadow: '0 -4px 30px rgba(0,0,0,0.5)' }}
-            >
-              <div className="flex justify-center pt-3 pb-1">
-                <div className="w-10 h-1 rounded-full" style={{ background: 'rgba(255,255,255,0.15)' }} />
-              </div>
-              <div className="flex items-center justify-between px-5 py-3"
-                   style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                <p className="font-poppins font-semibold text-white">Filters</p>
-                <button
-                  onClick={() => setDrawerOpen(false)}
-                  className="text-white/40 hover:text-white transition-colors"
-                  aria-label="Close filters"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                      d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-              <div className="px-5 pb-6">
-                <FiltersPanel {...filterProps} />
-              </div>
-              <div className="sticky bottom-0 px-5 py-4"
-                   style={{ background: '#0E0E0E', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                <button
-                  onClick={() => setDrawerOpen(false)}
-                  className="btn-lime w-full py-3 text-sm"
-                >
-                  Show {jobs.length} Results
-                </button>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      {drawerOpen && (
+        <dialog ref={drawer} aria-label="Job filters"
+          className="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none rounded-t-3xl max-h-[85dvh] scroll-pt-14 scroll-pb-24 overflow-y-auto overscroll-contain bg-[#0E0E0E] text-white backdrop:bg-black/70"
+          onClose={() => { setDrawerOpen(false); opener.current?.focus(); }}
+          onClick={e => { if (e.target === e.currentTarget) drawer.current?.close(); }}>
+          <div className="sticky top-0 flex justify-end bg-[#0E0E0E] px-5">
+            <button className="py-3 text-white/80" onClick={() => drawer.current?.close()}>Close filters</button>
+          </div>
+          <FiltersPanel {...filterProps} mobile />
+          <div className="sticky bottom-0 p-4 bg-[#0E0E0E] border-t border-white/10">
+            <button className="btn-lime w-full py-3 text-sm" onClick={() => drawer.current?.close()}>
+              {busy ? 'Updating jobs…' : total === null ? 'Back to jobs' : `Show ${total} ${total === 1 ? 'result' : 'results'}`}
+            </button>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

@@ -5,8 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 vi.mock('@/lib/supabase', () => ({
   supabaseAdmin: {
     rpc: async () => ({ data: null, error: { message: 'no db in tests' } }),
-    // app_settings has no admin_session row: session epoch 0
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { value: { epoch: 0 } }, error: null }) }) }) }),
   },
 }));
 import { NextRequest } from 'next/server';

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     return NextResponse.json(job);
   } catch (err) {
     console.error('[GET /api/jobs/:id]', err);
-    return NextResponse.json({ error: 'Server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
   }
 }
 

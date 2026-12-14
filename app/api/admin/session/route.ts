@@ -55,16 +55,23 @@ export async function DELETE(req: NextRequest) {
   // Only a valid, same-origin session may revoke sessions — otherwise anyone
   // could log the admin out. Without one, this just clears the cookie.
   let revoked = false;
-  if (req.cookies.get(ADMIN_SESSION_COOKIE)?.value && !(await checkAdminAuth(req))) {
-    try {
-      await bumpSessionEpoch();
-      revoked = true;
-    } catch (err) {
-      console.error('[DELETE /api/admin/session] could not revoke sessions:', err instanceof Error ? err.message : err);
+  let status = 200;
+  if (req.cookies.get(ADMIN_SESSION_COOKIE)?.value) {
+    const denied = await checkAdminAuth(req);
+    if (denied) {
+      status = denied.status;
+    } else {
+      try {
+        await bumpSessionEpoch();
+        revoked = true;
+      } catch {
+        status = 503;
+      }
     }
+    if (!revoked) console.error('admin_logout_unconfirmed', { status });
   }
 
-  const res = NextResponse.json({ ok: true, revoked });
+  const res = NextResponse.json({ ok: revoked, revoked, cleared: true }, { status });
   res.cookies.set(ADMIN_SESSION_COOKIE, '', sessionCookieOptions(0));
   return res;
 }

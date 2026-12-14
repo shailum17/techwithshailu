@@ -6,7 +6,7 @@ let result: { data: unknown; error: unknown } = { data: [], error: null };
 
 function builder() {
   const b: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'or', 'ilike', 'textSearch', 'order', 'limit', 'range']) {
+  for (const m of ['select', 'eq', 'or', 'abortSignal', 'retry', 'ilike', 'textSearch', 'order', 'limit', 'range']) {
     b[m] = (...args: unknown[]) => { calls.push([m, ...args]); return b; };
   }
   b.maybeSingle = () => { calls.push(['maybeSingle']); return Promise.resolve(result); };
@@ -15,25 +15,29 @@ function builder() {
 }
 
 vi.mock('@/lib/supabase', () => ({
-  supabase: { from: (t: string) => { calls.push(['from', t]); return builder(); } },
+  supabase: {
+    rpc: (...args: unknown[]) => { calls.push(['rpc', ...args]); return builder(); },
+    from: (t: string) => { calls.push(['from', t]); return builder(); } },
 }));
 
-import { listLiveJobs, listAllLiveJobs, getLiveJob, listTools, featuredOrLatest } from '@/lib/data/public';
+import JobsPage from '@/app/jobs/(list)/page';
+import { listLiveJobs, queryLiveJobs, JOB_LIST_COLUMNS, getLiveJob, listTools, featuredOrLatest } from '@/lib/data/public';
 
 beforeEach(() => { calls = []; result = { data: [], error: null }; });
 
 describe('listLiveJobs', () => {
   it('always restricts to live jobs and applies filters', async () => {
-    await listLiveJobs({ type: 'Internship', location: 'Pune', batchYear: 2026, featured: true, q: 'react', sort: 'deadline', limit: 6 });
-    expect(calls).toContainEqual(['from', 'jobs']);
+    await listLiveJobs({ jobType: 'Internship', locations: ['Pune'], batchYears: ['2026'], featured: true, q: 'react', sort: 'deadline', limit: 6 });
+    expect(calls[0]).toEqual(['rpc', 'filter_jobs', {
+      p_query: 'react', p_locations: ['Pune'], p_years: [2026], p_from_year: null,
+    }, { count: undefined }]);
     expect(calls).toContainEqual(['eq', 'status', 'live']);
+    expect(calls).toContainEqual(['abortSignal', expect.any(AbortSignal)]);
+    expect(calls).toContainEqual(['retry', false]);
     expect(calls).toContainEqual(['eq', 'type', 'Internship']);
-    expect(calls).toContainEqual(['ilike', 'location', '%Pune%']);
-    expect(calls).toContainEqual(['eq', 'batch_year', 2026]);
     expect(calls).toContainEqual(['eq', 'is_featured', true]);
-    expect(calls).toContainEqual(['textSearch', 'fts', 'react', { type: 'websearch' }]);
     expect(calls).toContainEqual(['order', 'deadline', { ascending: true, nullsFirst: false }]);
-    expect(calls).toContainEqual(['range', 0, 5]);
+    expect(calls.slice(-2)).toEqual([['order', 'id', { ascending: true }], ['range', 0, 5]]);
   });
 
   it('pages with offset', async () => {
@@ -47,9 +51,13 @@ describe('listLiveJobs', () => {
     expect(or?.[1]).toMatch(/^deadline\.is\.null,deadline\.gte\.\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('ignores an invalid batch year instead of querying NaN', async () => {
-    await listLiveJobs({ batchYear: Number('abc') });
-    expect(calls.some(c => c[1] === 'batch_year')).toBe(false);
+  it('requests only card fields and stable pages with an exact total', async () => {
+    await queryLiveJobs({ columns: JOB_LIST_COLUMNS, limit: 24, offset: 24 }, true);
+    expect(calls[1]).toEqual(['select', JOB_LIST_COLUMNS, { count: 'exact' }]);
+    expect(JOB_LIST_COLUMNS).not.toContain('description');
+    expect(calls.slice(-3)).toEqual([
+      ['order', 'created_at', { ascending: false }], ['order', 'id', { ascending: true }], ['range', 24, 47],
+    ]);
   });
 
   it('throws on database errors', async () => {
@@ -58,19 +66,44 @@ describe('listLiveJobs', () => {
   });
 });
 
+describe('jobs page', () => {
+  const searchParams = Promise.resolve({ q: 'tag', batch_year: '2029+', page: '2' });
+
+  it('sends the same filters to the server before requesting only the visible page', async () => {
+    const page = await JobsPage({ searchParams });
+    expect(page.props.total).toBe(0);
+    expect(calls[0]).toEqual(['rpc', 'filter_jobs', {
+      p_query: 'tag', p_locations: [], p_years: [], p_from_year: 2029,
+    }, { count: 'exact' }]);
+    expect(calls.at(-1)).toEqual(['range', 24, 47]);
+  });
+
+  it('keeps filters for retry and distinguishes an outage from zero matches', async () => {
+    result = { data: null, error: new Error('timeout') };
+    const page = await JobsPage({ searchParams });
+    expect(page.props.total).toBeNull();
+    expect(page.props.filters).toMatchObject({ q: 'tag', batchYears: ['2029+'], page: 2 });
+  });
+});
+
 describe('getLiveJob', () => {
+  const id = '33333333-3333-4333-8333-333333333333';
   it('returns the row, scoped to live', async () => {
     result = { data: { id: 'j1', title: 'T', company: 'C' }, error: null };
-    expect(await getLiveJob('j1')).toMatchObject({ id: 'j1' });
+    expect(await getLiveJob(id)).toMatchObject({ id: 'j1' });
+    expect(calls).toContainEqual(['abortSignal', expect.any(AbortSignal)]);
+    expect(calls).toContainEqual(['retry', false]);
     expect(calls).toContainEqual(['eq', 'status', 'live']);
     expect(calls.some(c => c[0] === 'or' && String(c[1]).startsWith('deadline.is.null'))).toBe(true);
   });
 
-  it('returns null for missing rows and query errors (e.g. malformed id)', async () => {
-    result = { data: null, error: null };
-    expect(await getLiveJob('missing')).toBeNull();
-    result = { data: null, error: { message: 'invalid input syntax for type uuid' } };
+  it('distinguishes absent jobs, malformed IDs and database outages', async () => {
     expect(await getLiveJob('not-a-uuid')).toBeNull();
+    expect(calls).toHaveLength(0);
+    result = { data: null, error: null };
+    expect(await getLiveJob(id)).toBeNull();
+    result = { data: null, error: new Error('timeout') };
+    await expect(getLiveJob(id)).rejects.toThrow('timeout');
   });
 });
 
@@ -89,27 +122,5 @@ describe('featuredOrLatest', () => {
   it('works with listTools', async () => {
     result = { data: [{ id: 't', name: 'Tool' }], error: null };
     expect(await featuredOrLatest(featured => listTools({ featured, limit: 4 }))).toHaveLength(1);
-  });
-});
-
-describe('listAllLiveJobs (no fixed cap on /jobs)', () => {
-  const rows = (n: number) => Array.from({ length: n }, (_, k) => ({ id: String(k), title: 't', company: 'c' }));
-  /** Each awaited query returns the next batch. */
-  const serveBatches = (batches: unknown[][]) => {
-    let i = 0;
-    result = { get data() { return batches[i++] ?? []; }, error: null } as typeof result;
-  };
-
-  it('keeps reading 1000-row batches until a short batch, without descriptions', async () => {
-    serveBatches([rows(1000), rows(1000), rows(250)]);
-    expect(await listAllLiveJobs()).toHaveLength(2250);
-    expect(calls.filter(c => c[0] === 'range').map(c => c.slice(1))).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
-    expect(String(calls.find(c => c[0] === 'select')?.[1])).not.toContain('description');
-  });
-
-  it('stops at the safety ceiling', async () => {
-    serveBatches([rows(1000), rows(500), rows(1000)]);   // the DB honours the smaller last range
-    expect(await listAllLiveJobs(undefined, 1500)).toHaveLength(1500);
-    expect(calls.filter(c => c[0] === 'range').map(c => c.slice(1))).toEqual([[0, 999], [1000, 1499]]);
   });
 });

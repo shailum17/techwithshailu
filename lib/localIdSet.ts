@@ -27,4 +27,5 @@ export function setIdInSet(key: string, id: string, present: boolean): Set<strin
 }
 
 export const BOOKMARKS_KEY  = 'tws_job_bookmarks';
-export const TOOL_VOTES_KEY = 'tws_tool_votes';
+// Old flags described IP-based votes and cannot identify the new browser ledger.
+export const TOOL_VOTES_KEY = 'tws_browser_votes_v1';

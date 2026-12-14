@@ -2,13 +2,13 @@
 
 /* Login form (exchanges the admin key for a session cookie). */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { IS } from './shared';
 
 /* ═══════════════════════════════════════════════════════════════
    LOGIN — matches site card style
    ═══════════════════════════════════════════════════════════════ */
-export function LoginScreen({ onAuth }: { onAuth: (k: string) => Promise<string | null> }) {
+export function LoginScreen({ onAuth, children }: { children?: ReactNode; onAuth: (k: string) => Promise<string | null> }) {
   const [key, setKey]           = useState('');
   const [error, setError]       = useState('');
   const [checking, setChecking] = useState(false);
@@ -37,6 +37,7 @@ export function LoginScreen({ onAuth }: { onAuth: (k: string) => Promise<string 
             ADMIN
           </span>
         </div>
+        {children}
         <h2 className="font-poppins font-bold text-white mb-1.5" style={{ fontSize: 22 }}>
           Welcome back
         </h2>
@@ -49,7 +50,7 @@ export function LoginScreen({ onAuth }: { onAuth: (k: string) => Promise<string 
           const err = await onAuth(key);
           if (err) { setError(err); setChecking(false); }
         }}>
-          <input type="password" placeholder="Admin secret key" value={key}
+          <input aria-label="Admin secret key" autoComplete="current-password" type="password" placeholder="Admin secret key" value={key}
             onChange={e => { setKey(e.target.value); setError(''); }}
             style={{ ...IS, marginBottom: 12 }} required />
           {error && (
