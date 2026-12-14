@@ -4,10 +4,12 @@ import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
 import { useState, useRef } from 'react';
 import VoteButton from '@/components/VoteButton';
 import { motion, type Variants } from 'framer-motion';
+import { compareTools, type ToolSort } from './sort';
 
 /* ── Types ────────────────────────────────────────────────────── */
 export interface AiTool {
-  id?: string;
+  id: string;
+  created_at: string;
   name: string;
   description: string;
   category: string;
@@ -275,7 +277,7 @@ export default function AIToolsClient({
   const [activeCategory, setActiveCategory] = useState<Cat | 'All'>((initialCategory as Cat) || 'All');
   const [q,       setQ]       = useState(initialQ || '');
   const [pricing, setPricing] = useState<'All' | 'Free' | 'Paid'>('All');
-  const [sort,    setSort]    = useState<'popular' | 'newest' | 'az'>('popular');
+  const [sort,    setSort]    = useState<ToolSort>('popular');
   const [activeCard, setActiveCard] = useState<string | null>(null);
 
   /* Derived counts from live data */
@@ -286,11 +288,7 @@ export default function AIToolsClient({
     .filter(t => activeCategory === 'All' || t.category === activeCategory)
     .filter(t => pricing === 'All' || (pricing === 'Free' ? t.is_free : !t.is_free))
     .filter(t => !q || t.name.toLowerCase().includes(q.toLowerCase()) || (t.description ?? '').toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) =>
-      sort === 'az'      ? a.name.localeCompare(b.name) :
-      sort === 'newest'  ? 0 :
-      (b.votes ?? 0) - (a.votes ?? 0)
-    );
+    .sort((a, b) => compareTools(a, b, sort));
 
   const containerVariants = { hidden: {}, visible: { transition: { staggerChildren: 0.05 } } };
   const cardVariants: Variants = {
