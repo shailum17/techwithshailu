@@ -10,6 +10,7 @@ import { compareTools, type ToolSort } from './sort';
 export interface AiTool {
   id: string;
   created_at: string;
+  updated_at: string;
   name: string;
   description: string;
   category: string;
@@ -206,7 +207,7 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
                             transition-colors truncate leading-tight">
                 {name}
               </p>
-              {tool.id && <VoteButton id={tool.id} name={name} votes={votes ?? 0} />}
+              {tool.id && <VoteButton id={tool.id} name={name} votes={votes ?? 0} updatedAt={tool.updated_at} />}
             </div>
           </div>
 

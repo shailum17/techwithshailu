@@ -14,6 +14,7 @@ interface ToolCardProps {
   is_free?: boolean;
   is_featured?: boolean;
   votes?: number;
+  updated_at: string;
 }
 
 // Dark-friendly category colors
@@ -33,7 +34,7 @@ const categoryAvatarBg: Record<string, { bg: string; color: string }> = {
   Research:     { bg: 'rgba(155,127,232,0.12)', color: '#9B7FE8' },
 };
 
-export default function ToolCard({ id, name, description, category, url, icon_url, is_free, is_featured, votes }: ToolCardProps) {
+export default function ToolCard({ id, name, description, category, url, icon_url, is_free, is_featured, votes, updated_at }: ToolCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   // Only http(s) URLs reach src/href, even for old or hand-edited rows (#66)
   const iconSrc = safeHttpUrl(icon_url);
@@ -122,7 +123,7 @@ export default function ToolCard({ id, name, description, category, url, icon_ur
       </div>
 
       {/* Upvote */}
-      {id && <VoteButton id={id} name={name} votes={votes ?? 0} />}
+      {id && <VoteButton id={id} name={name} votes={votes ?? 0} updatedAt={updated_at} />}
 
       <p className="text-ink-muted text-xs leading-relaxed line-clamp-2">{description}</p>
 

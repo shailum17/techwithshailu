@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { saveVote } from '@/lib/browserVote';
+import { restoreVote, saveVote } from '@/lib/browserVote';
 import { readIdSet, setIdInSet, TOOL_VOTES_KEY } from '@/lib/localIdSet';
 
 describe('localIdSet (#51)', () => {
+  const updatedAt = '2026-12-14T08:00:00Z';
   let store: Record<string, string>;
   beforeEach(() => {
     store = {};
@@ -26,15 +27,33 @@ describe('localIdSet (#51)', () => {
       .mockResolvedValueOnce(Response.json({ votes: null }))
       .mockResolvedValueOnce(Response.json({}, { status: 503 }));
     vi.stubGlobal('fetch', fetch);
-    await expect(saveVote('t', true)).rejects.toThrow();
+    await expect(saveVote('t', true, updatedAt)).rejects.toThrow();
     expect(readIdSet(TOOL_VOTES_KEY).has('t')).toBe(false);
-    expect(await saveVote('t', true)).toEqual({ pressed: true, count: 7 });
-    await expect(saveVote('t', false)).rejects.toThrow();
-    await expect(saveVote('t', false)).rejects.toThrow();
+    expect(await saveVote('t', true, updatedAt)).toEqual({ pressed: true, count: 7 });
+    await expect(saveVote('t', false, updatedAt)).rejects.toThrow();
+    await expect(saveVote('t', false, updatedAt)).rejects.toThrow();
+    expect(restoreVote('t', 6, updatedAt)).toEqual({ pressed: true, count: 7 });
     expect(readIdSet(TOOL_VOTES_KEY).has('t')).toBe(true);
     const ids = fetch.mock.calls.map(([, options]) => JSON.parse(options.body).browserId);
     expect(ids[0]).toBeTruthy();
     expect(new Set(ids).size).toBe(1);
+  });
+
+  it('restores confirmed votes and withdrawals across cached pages without overriding fresh counts (FE-02)', async () => {
+    const fresh = '2026-12-14T08:00:30Z';
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ votes: 11 }))
+      .mockResolvedValueOnce(Response.json({ votes: 12 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await saveVote('a', true, updatedAt);
+    expect(restoreVote('a', 10, updatedAt)).toEqual({ pressed: true, count: 11 });
+    expect(restoreVote('b', 5, updatedAt)).toEqual({ pressed: false, count: 5 });
+    expect(restoreVote('a', 13, fresh)).toEqual({ pressed: true, count: 13 });
+
+    await saveVote('a', false, fresh);
+    expect(restoreVote('a', 10, updatedAt)).toEqual({ pressed: false, count: 12 });
+    expect(restoreVote('a', 13, fresh)).toEqual({ pressed: false, count: 12 });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('ignores corrupt data and unavailable storage', () => {
