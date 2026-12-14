@@ -110,7 +110,16 @@ export async function checkAdminAuth(req: NextRequest): Promise<NextResponse | n
     // otherwise reloading the logged-out page locked the admin out (#36).
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (verifySessionToken(token, secret, Date.now(), await getSessionEpoch())) {
+  let epoch: number;
+  try {
+    epoch = await getSessionEpoch();
+  } catch (err) {
+    // Can't tell whether this session was revoked: refuse (fail closed, #64).
+    // Not counted as a failed attempt — nothing was guessed.
+    console.error('[adminAuth]', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+  }
+  if (verifySessionToken(token, secret, Date.now(), epoch)) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && isCrossOrigin(req)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

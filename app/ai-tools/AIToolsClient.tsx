@@ -1,13 +1,15 @@
 'use client';
 
 import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
-import { useState, useRef, useEffect } from 'react';
-import { readIdSet, setIdInSet, TOOL_VOTES_KEY } from '@/lib/localIdSet';
+import { useState, useRef } from 'react';
+import VoteButton from '@/components/VoteButton';
 import { motion, type Variants } from 'framer-motion';
+import { compareTools, type ToolSort } from './sort';
 
 /* ── Types ────────────────────────────────────────────────────── */
 export interface AiTool {
-  id?: string;
+  id: string;
+  created_at: string;
   name: string;
   description: string;
   category: string;
@@ -188,47 +190,8 @@ function SpotlightCard({
 /* ── ToolCard ─────────────────────────────────────────────────── */
 function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
   const { name, description, category, url, logo, is_free, votes } = tool;
-  const [upvoted, setUpvoted] = useState(false);
-  const [localVotes, setLocalVotes] = useState(votes ?? 0);
-  const [voting, setVoting] = useState(false);
-
-  // Which tools this browser voted for (read after mount: no SSR mismatch)
-  useEffect(() => {
-    if (tool.id) setUpvoted(readIdSet(TOOL_VOTES_KEY).has(tool.id));
-  }, [tool.id]);
-
   const colorClass  = categoryColors[category]    || 'text-ink-muted bg-surface-tertiary border-surface-border';
   const avatarClass = categoryAvatarBg[category]  || 'bg-surface-tertiary text-ink-muted';
-
-  // Saved via POST /api/tools/:id/vote; reverted if the server refuses (#51)
-  const handleUpvote = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!tool.id || voting) return;
-    const next  = !upvoted;
-    const delta = next ? 1 : -1;
-    setVoting(true);
-    setUpvoted(next);
-    setLocalVotes(v => Math.max(0, v + delta));
-    try {
-      const res = await fetch(`/api/tools/${tool.id}/vote`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delta }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      const d = await res.json();
-      if (typeof d.votes === 'number') setLocalVotes(d.votes);
-      setIdInSet(TOOL_VOTES_KEY, tool.id, next);
-    } catch {
-      setUpvoted(!next);
-      setLocalVotes(v => Math.max(0, v - delta));
-    } finally {
-      setVoting(false);
-    }
-  };
-
-  const formatVotes = (v: number) =>
-    v >= 1000 ? `${(v / 1000).toFixed(1)}K` : String(v);
 
   return (
     <SpotlightCard active={active}>
@@ -243,24 +206,7 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
                             transition-colors truncate leading-tight">
                 {name}
               </p>
-              {/* Upvote row */}
-              <button
-                onClick={handleUpvote}
-                className={`flex items-center gap-1 mt-1 text-xs transition-all duration-200 ${
-                  upvoted ? 'text-lime font-semibold' : 'text-ink-faint hover:text-lime'
-                }`}
-              >
-                <svg
-                  className={`w-3 h-3 transition-transform ${upvoted ? 'scale-125' : ''}`}
-                  viewBox="0 0 24 24"
-                  fill={upvoted ? 'currentColor' : 'none'}
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
-                </svg>
-                <span>{formatVotes(localVotes)}</span>
-              </button>
+              {tool.id && <VoteButton id={tool.id} name={name} votes={votes ?? 0} />}
             </div>
           </div>
 
@@ -297,7 +243,8 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
           </span>
 
           <a
-            href={url}
+            // Only http(s): a javascript:/data: url in an old or hand-edited row stays inert (#66)
+            href={safeHttpUrl(url) ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             onClick={e => e.stopPropagation()}
@@ -330,7 +277,7 @@ export default function AIToolsClient({
   const [activeCategory, setActiveCategory] = useState<Cat | 'All'>((initialCategory as Cat) || 'All');
   const [q,       setQ]       = useState(initialQ || '');
   const [pricing, setPricing] = useState<'All' | 'Free' | 'Paid'>('All');
-  const [sort,    setSort]    = useState<'popular' | 'newest' | 'az'>('popular');
+  const [sort,    setSort]    = useState<ToolSort>('popular');
   const [activeCard, setActiveCard] = useState<string | null>(null);
 
   /* Derived counts from live data */
@@ -340,12 +287,8 @@ export default function AIToolsClient({
   const filtered = initialTools
     .filter(t => activeCategory === 'All' || t.category === activeCategory)
     .filter(t => pricing === 'All' || (pricing === 'Free' ? t.is_free : !t.is_free))
-    .filter(t => !q || t.name.toLowerCase().includes(q.toLowerCase()) || t.description.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) =>
-      sort === 'az'      ? a.name.localeCompare(b.name) :
-      sort === 'newest'  ? 0 :
-      (b.votes ?? 0) - (a.votes ?? 0)
-    );
+    .filter(t => !q || t.name.toLowerCase().includes(q.toLowerCase()) || (t.description ?? '').toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => compareTools(a, b, sort));
 
   const containerVariants = { hidden: {}, visible: { transition: { staggerChildren: 0.05 } } };
   const cardVariants: Variants = {

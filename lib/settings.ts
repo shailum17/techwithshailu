@@ -38,34 +38,27 @@ export async function setAutoFetchEnabled(enabled: boolean): Promise<void> {
 
 const SESSION_KEY = 'admin_session';
 
-/**
- * Current admin session epoch (see lib/adminSession.ts). 0 when unset.
- * If app_settings can't be read it also returns 0 — sessions then behave
- * as plain signed, expiring tokens (the pre-revocation behaviour) rather
- * than locking the admin out during a database hiccup.
- */
-export async function getSessionEpoch(): Promise<number> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('app_settings')
-      .select('value')
-      .eq('key', SESSION_KEY)
-      .maybeSingle();
-    if (error) throw error;
-    const epoch = (data?.value as { epoch?: unknown } | undefined)?.epoch;
-    return Number.isInteger(epoch) && (epoch as number) >= 0 ? (epoch as number) : 0;
-  } catch (err) {
-    console.warn('[settings] could not read admin session epoch:', err instanceof Error ? err.message : err);
-    return 0;
-  }
+function validEpoch(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2147483647;
 }
 
-/** Revokes every admin session by moving to a new epoch. Returns the new epoch. */
-export async function bumpSessionEpoch(): Promise<number> {
-  const next = (await getSessionEpoch()) + 1;
-  const { error } = await supabaseAdmin
+/** Only the migration may initialize the counter. Never infer an epoch from a failed read. */
+export async function getSessionEpoch(): Promise<number> {
+  const { data, error } = await supabaseAdmin
     .from('app_settings')
-    .upsert({ key: SESSION_KEY, value: { epoch: next }, updated_at: new Date().toISOString() });
-  if (error) throw error;
-  return next;
+    .select('value')
+    .eq('key', SESSION_KEY)
+    .maybeSingle();
+  if (error) throw new Error('could not read admin session epoch');
+  if (!data) throw new Error('admin session counter has not been initialized');
+  const epoch: unknown = data.value?.epoch;
+  if (!validEpoch(epoch)) throw new Error('invalid admin session epoch');
+  return epoch;
+}
+
+/** Only the atomic database operation can confirm global revocation. */
+export async function bumpSessionEpoch(): Promise<number> {
+  const { data, error } = await supabaseAdmin.rpc('bump_session_epoch');
+  if (error || !validEpoch(data) || data === 0) throw new Error('could not bump admin session epoch');
+  return data;
 }

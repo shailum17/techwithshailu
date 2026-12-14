@@ -1,13 +1,7 @@
-/**
- * POST /api/tools/:id/vote   Body: { delta: 1 | -1 }
- *
- * Public upvote / undo for an AI tool. Returns { votes } (the new count).
- * Rate-limited per IP (shared across instances): VOTE_LIMIT_PER_HOUR in
- * total, and VOTE_LIMIT_PER_TOOL_PER_DAY per tool, so one visitor can vote
- * and undo but can't inflate a count. The browser remembers which tools it
- * voted for (localStorage). Needs supabase/migrations/20261201000000_tool_votes.sql.
+/** POST /api/tools/:id/vote — set or withdraw this browser's vote.
+ * The ledger stores a digest of a random browser ID. IPs only limit requests.
  */
-
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sharedRateLimit } from '@/lib/sharedRateLimit';
@@ -21,8 +15,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   let delta: unknown;
+  let browserId: unknown;
   try {
-    ({ delta } = await req.json());
+    ({ delta, browserId } = await req.json());
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
@@ -30,16 +25,24 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: '`delta` must be 1 or -1' }, { status: 400 });
   }
 
+  if (!isUuid(browserId)) {
+    return NextResponse.json({ error: 'A browser identifier is required' }, { status: 400 });
+  }
+  const voter = 'browser:' + createHash('sha256').update(browserId.toLowerCase()).digest('base64url');
   const limited =
     (await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_HOUR, windowMs: 60 * 60_000, prefix: 'vote' })) ??
-    (await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_TOOL_PER_DAY, windowMs: 24 * 60 * 60_000, prefix: `vote:${id}` }));
+    (await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_TOOL_PER_DAY, windowMs: 24 * 60 * 60_000, prefix: `vote:${id.toLowerCase()}:${delta}` }));
   if (limited) return limited;
 
-  const { data, error } = await supabaseAdmin.rpc('vote_tool', { p_id: id, p_delta: delta });
-  if (error) {
-    if (error.code === 'P0002') return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    console.error('[POST /api/tools/:id/vote]', error.code, error.message);
+  try {
+    const { data, error } = await supabaseAdmin.rpc('vote_tool', {
+      p_id: id, p_delta: delta, p_voter: voter,
+    });
+    if (error?.code === 'P0002') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (error || !Number.isSafeInteger(data) || data < 0) throw new Error('Vote not confirmed');
+    return NextResponse.json({ votes: data });
+  } catch {
+    console.error('tool_vote_unconfirmed');
     return NextResponse.json({ error: 'Voting is unavailable right now' }, { status: 503 });
   }
-  return NextResponse.json({ votes: Number(data) });
 }

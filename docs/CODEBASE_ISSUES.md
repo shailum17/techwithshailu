@@ -2,7 +2,7 @@
 
 _Static review of the repository as of commit `df79927` (2026-11-24). The Status column and the "Resolution log" at the end track what has been fixed since._
 
-**Progress (2026-12-01): 58 of 58 issues completed.** #1–#29 come from the first review; #30–#58 from the review of 2026-12-01 (see "Review 2" at the end).
+**Progress (2026-12-01): 61 of 61 issues completed.** #1–#29 come from the first review; #30–#61 from the review of 2026-12-01 (see "Review 2" at the end).
 
 **Progress (2026-11-25): 29 of 29 issues completed.** Every 🔴 high, 🟠 medium and 🟡 low issue is done. Items marked *needs migration* or *needs env* take effect in production only after the deployment steps below.
 
@@ -10,7 +10,7 @@ _Static review of the repository as of commit `df79927` (2026-11-24). The Status
 1. Run the new migrations in `supabase/migrations/` in order (see `supabase/README.md`): `20261124000000_schema_sync`, `20261125000000_app_settings`, `20261125000100_rate_limits`, `20261125000200_approve_pending_job`, `20261125000300_keep_reviewed_pending_jobs`.
 2. In Vercel set `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (optionally `RATE_LIMIT_SALT`), then delete or disable the old **unsigned** upload preset in Cloudinary.
 3. Make sure `CRON_SECRET` and `ADMIN_SECRET` are set; with `CRON_SECRET` unset, the scheduled fetch is refused.
-4. *(Review 2)* Run `supabase/migrations/20261201000000_tool_votes.sql` so AI-tool upvotes are saved (until then the vote endpoint answers 503 and the button reverts). Optionally set `RAPIDAPI_COMPANY_QUERIES_PER_DAY` (default 5) to fit your RapidAPI quota.
+4. *(Review 2)* ✅ Done 2026-12-01: every file in `supabase/migrations/` (including `tool_votes`) is applied to the live Supabase project (#61). Optionally set `RAPIDAPI_COMPANY_QUERIES_PER_DAY` (default 5) to fit your RapidAPI quota.
 
 Severity scale: **🔴 High** (security hole or user-visible breakage) · **🟠 Medium** (wrong behaviour / reliability risk) · **🟡 Low** (hardening, hygiene, maintainability).
 
@@ -352,9 +352,35 @@ Two further review passes over the whole repository (backend, admin panel, publi
 | 56 | 🟡 | Tooling | `scripts/check-pages.mjs` always exited 0 | `5d93aa9` |
 | 57 | 🟡 | Admin | Schedule presets offered more-than-daily crons with no Vercel Hobby warning; hour picker vanished for hours other than 07 | `76686da` |
 | 58 | 🟡 | Analytics | Admin visits counted as site visitors | `6e662e0` |
+| 59 | 🟠 | SEO | Missing jobs, posts and resource pages showed the 404 page with HTTP 200 (list pages' `loading.tsx` wrapped the detail routes) | `b41e1bb` |
+| 60 | 🟡 | Jobs | `/jobs` loaded at most 500 jobs; now every open job in 1000-row batches, shown 24 at a time | `5638c54` |
+| 61 | 🔴 | Database | The live Supabase project had **none** of the migrations: `jobs` still had a `using (true)` read policy, no shared rate limits, no atomic approve, no pause switch; `increment_stat()` would have broken on the missing `site_stats.updated_at` | `d12bf88` |
+
+**#59–#61 (follow-up, same day):** all migrations were dry-run on the live data inside a rolled-back transaction, then applied (6 recorded migrations plus `policy_cleanup`); the Supabase security advisor now reports only the intended "RLS enabled, no policy" notices for server-only tables. Missing pages were checked on a production build against a stub Supabase (real 404s; real pages 200), and `/jobs` paging in a browser (24 → 48 → 60, then the button disappears).
 
 **Still open (by design or out of scope):**
-- Missing pages under routes with a `loading.tsx` (`/jobs/[id]`, `/resources/*`) render the new 404 page with `noindex`, but with HTTP 200, because streaming starts before `notFound()` runs. The same behaviour was noted in Pass 3 (#3). Returning a real 404 would mean dropping those loading skeletons.
-- `/jobs` loads at most 500 open jobs into the page (filtering is client-side). Past that, it needs server-side paging.
-- Upvotes are limited per IP (a vote and its undo per tool per day), not per person, so they can't be made fully tamper-proof without accounts.
+- Upvotes are recorded per IP (one vote per visitor per tool since #62), not per person, so they can't be made fully tamper-proof without user accounts.
+- The DSA roadmap has no node resources in the database yet; its nodes become clickable as soon as resources are added (`roadmaps.content` for `dsa`).
+- Supabase lists 15 indexes as unused; they are for search and filters that see little traffic so far, so they were kept.
 
+---
+
+## Review 3 (2026-12-03)
+
+A full pass over the code, git history and GitHub remote found no critical or high issues: no secrets in history, `npm audit` clean, every remote branch already merged into `fix/remaining-issues`. Nine smaller issues were fixed on `fix/remaining-issues`.
+
+**Checks:** `eslint .` clean, `tsc --noEmit` clean, **262 tests** pass (31 files), `next build` succeeds.
+
+**Update, 14 December 2026** — The [rollout checks](AUDIT_ROLLOUT.md) supersede the session and vote behavior recorded below. The server now requires a valid migrated counter and atomic increment. Browser votes use a random browser ID.
+
+| # | Severity | Area | Issue |
+|---|---|---|---|
+| 62 | 🟠 | Tools | Votes could be inflated or drained: the per-tool limit counted changes, not direction, so one IP could send +1 twice (or −1 twice against a rival) per day. Now `tool_votes` records one vote per hashed IP per tool; repeats are no-ops and −1 only removes your own vote |
+| 63 | 🟠 | Release | `main` was 6 commits behind `fix/remaining-issues` (#59–#61 and two migrations); merge before relying on those fixes in production |
+| 64 | 🟡 | Security | Session revocation failed open: a database error made `getSessionEpoch()` return 0 (reviving pre-logout sessions), and a failed read in `bumpSessionEpoch()` reset the epoch to 1. Now reads fail closed (503) except when the table/row doesn't exist, and logout uses atomic `bump_session_epoch()` |
+| 65 | 🟡 | Blog | `GET /api/blogs?tag=` sent the tag unquoted (`cs.{tag}`): tags with `,` matched the wrong posts, `"` or `{` returned 503. Now quoted with `pgArrayLiteral()` |
+| 66 | 🟡 | Security | AI-tool "Try Now" links and `icon_url` skipped `safeHttpUrl`, unlike job links |
+| 67 | 🟡 | Abuse | `GET /api/visitors` ran a service-role query with no rate limit |
+| 68 | 🟡 | Jobs pipeline | Unstop `salary`/`region`/`title`/deadline weren't type- or length-checked (one bad value failed the bulk insert or dropped the whole source), and the per-row retry was ~150 sequential DB calls; now validated, and retried 10 at a time |
+| 69 | 🟡 | Security | The Cloudinary upload signature allowed any format, including SVG; `allowed_formats` (raster only) is now signed |
+| 70 | 🟡 | Security | Manual job fetch changes data on a GET; requests marked `Sec-Fetch-Site: cross-site` are now refused (defence in depth beside the SameSite=Strict cookie) |

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import ResourceCard from './ResourceCard';
-import ResourcesBackground from './ResourcesBackground';
+import ResourceCard from '../ResourceCard';
+import ResourcesBackground from '../ResourcesBackground';
 
 export const metadata: Metadata = {
   title: 'Resources — Roadmaps, Resume Hub, Interview Prep & More',

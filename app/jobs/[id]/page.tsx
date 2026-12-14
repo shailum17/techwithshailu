@@ -6,6 +6,7 @@ import CopyLinkButton from '@/components/CopyLinkButton';
 import { formatJobDescription } from '@/lib/formatJobDescription';
 import { safeHttpUrl } from '@/lib/validate';
 import { SITE_URL } from '@/lib/site';
+import { SITE_TIME_ZONE } from '@/lib/jobPipeline';
 import { getLiveJob } from '@/lib/data/public';
 
 interface JobDetail {
@@ -91,8 +92,8 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
     { icon: '📍', label: 'Location',  value: job.location },
     { icon: '💼', label: 'Type',      value: job.type },
     ...(job.salary     ? [{ icon: '💰', label: 'Stipend',  value: job.salary }]                                                   : []),
-    ...(job.batch_year ? [{ icon: '🎓', label: 'Batch',    value: `${job.batch_year} & beyond` }]                                 : []),
-    ...(deadline       ? [{ icon: '📅', label: 'Deadline', value: deadline.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) }] : []),
+    ...(job.batch_year ? [{ icon: '🎓', label: 'Batch',    value: `${job.batch_year}` }]                                          : []),
+    ...(deadline       ? [{ icon: '📅', label: 'Deadline', value: deadline.toLocaleDateString('en-IN', { timeZone: SITE_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric' }) }] : []),
     { icon: '🕐', label: 'Posted',    value: postedLabel },
   ];
 
@@ -178,7 +179,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                   d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
-              Deadline: {deadline.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              Deadline: {deadline.toLocaleDateString('en-IN', { timeZone: SITE_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric' })}
             </span>
           )}
           <span className="text-xs px-3 py-1.5 rounded-full"
@@ -336,7 +337,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
                 {/* Deadline warning */}
                 {deadline && (
                   <p className="text-xs text-center" style={{ color: 'rgba(251,146,60,0.8)' }}>
-                    ⏳ Deadline: {deadline.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    ⏳ Deadline: {deadline.toLocaleDateString('en-IN', { timeZone: SITE_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric' })}
                   </p>
                 )}
               </div>

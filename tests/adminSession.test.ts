@@ -3,7 +3,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // No database in unit tests: the shared limiter's RPC fails and it falls back
 // to the in-memory limiter, which these tests exercise.
 vi.mock('@/lib/supabase', () => ({
-  supabaseAdmin: { rpc: async () => ({ data: null, error: { message: 'no db in tests' } }) },
+  supabaseAdmin: {
+    rpc: async () => ({ data: null, error: { message: 'no db in tests' } }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { value: { epoch: 0 } }, error: null }) }) }) }),
+  },
 }));
 import { NextRequest } from 'next/server';
 import { checkAdminAuth } from '@/lib/adminAuth';

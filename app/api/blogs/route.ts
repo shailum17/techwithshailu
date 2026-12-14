@@ -16,7 +16,7 @@ import { supabase, supabaseAdmin } from '@/lib/supabase';
 import { checkAdminAuth } from '@/lib/adminAuth';
 import { rateLimit } from '@/lib/rateLimit';
 import { sanitizeBlogHtml } from '@/lib/sanitize';
-import { clampLimit, clampOffset, LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, pick, validateBlog, writeErrorStatus, BLOG_FIELDS } from '@/lib/validate';
+import { clampLimit, clampOffset, LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, pgArrayLiteral, pick, validateBlog, writeErrorStatus, BLOG_FIELDS } from '@/lib/validate';
 import { resolvePublishedAt } from '@/lib/blogPublish';
 
 /* ── GET ──────────────────────────────────────────────────────── */
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     const search    = searchParams.get('q');
     const published = searchParams.get('published');
 
-    if (tag)                  query = query.contains('tags', [tag]);
+    if (tag)                  query = query.filter('tags', 'cs', pgArrayLiteral(tag.slice(0, 100)));
     if (published === 'true') query = query.eq('published', true);
     if (search)               query = query.textSearch('fts', search, { type: 'websearch' });
 

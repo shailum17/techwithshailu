@@ -4,6 +4,7 @@
    Each view lives in ./_components/. */
 
 import { useState, useEffect } from 'react';
+import { logoutAdmin, type LogoutResult } from '@/lib/logout';
 import { AutomationView } from './_components/AutomationView';
 import { BlogView } from './_components/BlogView';
 import { DashboardView } from './_components/DashboardView';
@@ -59,6 +60,69 @@ const NAV_GROUPS = [
 export default function AdminPage() {
   // null = still checking for an existing session cookie
   const [authed,   setAuthed]   = useState<boolean | null>(null);
+  const [outcome, setOutcome] = useState<LogoutResult | 'pending' | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/admin/verify', { signal: controller.signal })
+      .then(res => { if (!controller.signal.aborted) setAuthed(res.ok); })
+      .catch(() => { if (!controller.signal.aborted) setAuthed(false); });
+    return () => controller.abort();
+  }, []);
+
+  /**
+   * Exchanges the key for an httpOnly session cookie. The key itself is not
+   * kept anywhere in the page. Returns an error message, or null on success.
+   */
+  async function handleAuth(k: string): Promise<string | null> {
+    try {
+      const res = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k }),
+      });
+      if (res.status === 401) return 'Invalid admin key.';
+      if (res.status === 429) return 'Too many attempts. Wait a minute and try again.';
+      if (res.status === 503) return 'Session verification is unavailable. Please try again.';
+      if (!res.ok)            return 'Server error — check ADMIN_SECRET is configured.';
+    } catch {
+      return 'Cannot reach the server.';
+    }
+    setOutcome(null);
+    setAuthed(true);
+    return null;
+  }
+
+  async function logout() {
+    // Unmount the entire panel (including pending requests' state) immediately.
+    setAuthed(false);
+    setOutcome('pending');
+    setOutcome(await logoutAdmin());
+  }
+
+  if (authed === null || outcome === 'pending') {
+    return <div className="min-h-screen pt-32 text-center text-white" role="status" aria-busy="true">
+      {outcome === 'pending' ? 'Signing out of all sessions…' : 'Checking session…'}
+    </div>;
+  }
+  if (!authed) return (
+    <LoginScreen onAuth={handleAuth}>
+      {outcome && (
+        <div className="mb-5 text-sm text-white/80" role={outcome === 'revoked' ? 'status' : 'alert'}>
+          {outcome === 'revoked' && 'Signed out of all admin sessions.'}
+          {outcome === 'local' && 'Signed out in this browser. Other sessions may still be active. Sign in again and log out to retry ending all sessions.'}
+          {outcome === 'unconfirmed' && <>
+            Logout was not confirmed. This browser and other sessions may still be signed in.
+            <button className="block mt-2 text-lime underline" onClick={logout}>Retry logout</button>
+          </>}
+        </div>
+      )}
+    </LoginScreen>
+  );
+  return <AdminPanel logout={logout} onExpired={() => setAuthed(false)} />;
+}
+
+function AdminPanel({ logout, onExpired }: { logout: () => void; onExpired: () => void }) {
   const [view,     setView]     = useState<View>('dashboard');
   const [jobs,     setJobs]     = useState<Job[]>([]);
   const [tools,    setTools]    = useState<Tool[]>([]);
@@ -80,7 +144,7 @@ export default function AdminPage() {
       const responses = await Promise.all([
         fetch('/api/admin/jobs'), fetch('/api/admin/tools'), fetch('/api/admin/blogs'),
       ]);
-      if (responses.some(r => r.status === 401)) { setAuthed(false); return; }
+      if (responses.some(r => r.status === 401)) { onExpired(); return; }
 
       const [jr, tr, br] = responses;
       const failed: string[] = [];
@@ -107,49 +171,10 @@ export default function AdminPage() {
     } catch { /* silent */ }
   }
 
-  function enterDashboard() {
-    setAuthed(true);
+  useEffect(() => {
     fetchData();
     fetchPendingCount();
-  }
-
-  // Restore an existing session (httpOnly cookie) on page load
-  useEffect(() => {
-    fetch('/api/admin/verify')
-      .then(res => (res.ok ? enterDashboard() : setAuthed(false)))
-      .catch(() => setAuthed(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /**
-   * Exchanges the key for an httpOnly session cookie. The key itself is not
-   * kept anywhere in the page. Returns an error message, or null on success.
-   */
-  async function handleAuth(k: string): Promise<string | null> {
-    try {
-      const res = await fetch('/api/admin/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: k }),
-      });
-      if (res.status === 401) return 'Invalid admin key.';
-      if (res.status === 429) return 'Too many attempts. Wait a minute and try again.';
-      if (!res.ok)            return 'Server error — check ADMIN_SECRET is configured.';
-    } catch {
-      return 'Cannot reach the server.';
-    }
-    enterDashboard();
-    return null;
-  }
-
-  async function logout() {
-    await fetch('/api/admin/session', { method: 'DELETE' }).catch(() => {});
-    setAuthed(false);
-  }
-
-  if (authed === null) {
-    return <div className="min-h-screen" style={{ background: '#080808' }} aria-busy="true" />;
-  }
-  if (!authed) return <LoginScreen onAuth={handleAuth} />;
 
   const titles: Record<View, string> = {
     dashboard:'Dashboard', analytics:'Analytics', jobs:'Jobs',

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { fakeDb as db } from './helpers/fakeSupabase';
-import { validateJob, validateTool, validateBlog, checkBlogSlug, writeErrorStatus } from '@/lib/validate';
+import { TOOL_FIELDS, validateJob, validateTool, validateBlog, checkBlogSlug, writeErrorStatus } from '@/lib/validate';
 
 vi.mock('@/lib/supabase', async () => {
   const { fakeDb } = await import('./helpers/fakeSupabase');
@@ -49,6 +49,7 @@ describe('validators', () => {
     expect(validateTool({ name: 'X', url: 'https://x.dev' }).ok).toBe(true);
     expect(validateTool({ name: 'X' }).ok).toBe(false);
     expect(validateTool({ name: 'X', url: 'javascript:alert(1)' }).ok).toBe(false);
+    expect(TOOL_FIELDS).not.toContain('votes');
     expect(validateTool({ votes: -1 }, true).ok).toBe(false);
   });
 

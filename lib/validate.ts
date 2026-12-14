@@ -77,7 +77,7 @@ export const JOB_FIELDS = [
 
 export const TOOL_FIELDS = [
   'name', 'description', 'url', 'category', 'icon_url', 'logo',
-  'is_free', 'is_featured', 'votes',
+  'is_free', 'is_featured',
 ] as const;
 
 // category / read_time come from supabase/migrations/20261124000000_schema_sync.sql
@@ -96,6 +96,17 @@ export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function isSlug(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 200 && SLUG_RE.test(value);
+}
+
+/**
+ * One-element Postgres array literal for a PostgREST `cs` (contains) filter,
+ * e.g. `{"C++, Java"}`. supabase-js `.contains(col, [v])` sends `{v}`
+ * unquoted, so a tag containing `,` matched the wrong posts and one with
+ * `"` or `{` made the filter unparseable (503). Use with
+ * `.filter(column, 'cs', pgArrayLiteral(value))`.
+ */
+export function pgArrayLiteral(value: string): string {
+  return `{"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
 }
 
 /** Canonical UUID (any version). */

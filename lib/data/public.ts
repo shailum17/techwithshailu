@@ -17,6 +17,8 @@
 
 import { cache } from 'react';
 import { supabase } from '@/lib/supabase';
+import { jobSearchArgs, type JobFilters } from '@/lib/jobFilters';
+import { isUuid } from '@/lib/validate';
 import { openDeadlineFilter } from '@/lib/jobPipeline';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,45 +30,53 @@ export type ToolRow = Record<string, any> & { id: string; name: string };
 export const JOB_LIST_COLUMNS =
   'id, title, company, location, type, salary, batch_year, deadline, tags, is_featured, status, source, apply_link, logo_url, created_at, updated_at';
 
-export interface JobQuery {
-  /** Columns to select (default '*'). Lists should use JOB_LIST_COLUMNS. */
+// The UI offers explicit retries. Avoid stacking the database client's
+// backoff delays on a failing page and bound hangs on slow connections.
+const JOB_TIMEOUT_MS = 8_000;
+
+interface JobQuery extends Partial<Omit<JobFilters, 'page'>> {
   columns?: string;
-  type?: string;
-  location?: string;
-  batchYear?: number;
-  featured?: boolean;
-  /** Full-text search over title, company, location, description. */
-  q?: string;
-  sort?: 'newest' | 'deadline';
   limit?: number;
-  /** Rows to skip (used with limit for paging). */
   offset?: number;
 }
 
-/** Live jobs matching the query. Throws on database errors. */
-export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
-  // Live and still open: past-deadline jobs are hidden even before the daily
-  // cron marks them expired
-  let query = supabase.from('jobs').select(opts.columns ?? '*').eq('status', 'live').or(openDeadlineFilter());
+/** Shared by the page, API and homepage. Only the paginated UI needs a total. */
+export async function queryLiveJobs(opts: JobQuery, withTotal = false) {
+  const started = Date.now();
+  const count = withTotal ? 'exact' as const : undefined;
+  const columns = opts.columns ?? '*';
+  const filtered = opts.q || opts.locations?.length || opts.batchYears?.length;
+  const source = filtered
+    ? supabase.rpc('filter_jobs', jobSearchArgs(opts), { count }).select(columns)
+    : supabase.from('jobs').select(columns, { count });
 
-  if (opts.type)                       query = query.eq('type', opts.type);
-  if (opts.location)                   query = query.ilike('location', `%${opts.location}%`);
-  if (Number.isFinite(opts.batchYear)) query = query.eq('batch_year', opts.batchYear as number);
-  if (opts.featured)                   query = query.eq('is_featured', true);
-  if (opts.q)                          query = query.textSearch('fts', opts.q, { type: 'websearch' });
-
+  let query = source.eq('status', 'live').or(openDeadlineFilter())
+    .abortSignal(AbortSignal.timeout(JOB_TIMEOUT_MS)).retry(false);
+  if (opts.jobType) query = query.eq('type', opts.jobType);
+  if (opts.featured) query = query.eq('is_featured', true);
   query = opts.sort === 'deadline'
     ? query.order('deadline', { ascending: true, nullsFirst: false })
     : query.order('created_at', { ascending: false });
+  query = query.order('id', { ascending: true });
 
-  if (opts.limit) {
-    const from = opts.offset ?? 0;
-    query = query.range(from, from + opts.limit - 1);
-  }
-
-  const { data, error } = await query;
+  const from = opts.offset ?? 0;
+  if (opts.limit) query = query.range(from, from + opts.limit - 1);
+  const { data, error, count: total } = await query;
+  // PostgREST can return 416 for a bookmarked page that no longer exists.
+  if (error?.code === 'PGRST103' && from > 0) return { jobs: [], total: 0 };
   if (error) throw error;
-  return (data ?? []) as unknown as JobRow[];
+  if (!Array.isArray(data)) throw new Error('Invalid job list response');
+  if (process.env.NODE_ENV === 'production') {
+    console.info('jobs_query', {
+      ms: Date.now() - started, sort: opts.sort ?? 'newest', searched: !!opts.q,
+      empty: from === 0 && data.length === 0,
+    });
+  }
+  return { jobs: data as unknown as JobRow[], total: total ?? data.length };
+}
+
+export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
+  return (await queryLiveJobs(opts)).jobs;
 }
 
 /**
@@ -74,18 +84,17 @@ export async function listLiveJobs(opts: JobQuery = {}): Promise<JobRow[]> {
  * generateMetadata and its body share a single query per request.
  */
 export const getLiveJob = cache(async (id: string): Promise<JobRow | null> => {
+  if (!isUuid(id)) return null;
   const { data, error } = await supabase
     .from('jobs')
     .select('*')
     .eq('id', id)
     .eq('status', 'live')
     .or(openDeadlineFilter())
+    .abortSignal(AbortSignal.timeout(JOB_TIMEOUT_MS))
+    .retry(false)
     .maybeSingle();
-  if (error) {
-    // Malformed ids (not a uuid) come back as a query error — treat as not found
-    console.warn('[getLiveJob]', error.message);
-    return null;
-  }
+  if (error) throw error;
   return (data as JobRow) ?? null;
 });
 

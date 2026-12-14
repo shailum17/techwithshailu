@@ -4,7 +4,7 @@ import { fakeDb as db } from './helpers/fakeSupabase';
 
 vi.mock('@/lib/supabase', async () => {
   const { fakeDb } = await import('./helpers/fakeSupabase');
-  return { supabase: fakeDb.client, supabaseAdmin: fakeDb.client };
+  return { supabase: { ...fakeDb.client, rpc: (fn: string) => fakeDb.client.from(fn) }, supabaseAdmin: fakeDb.client };
 });
 
 import { GET as jobs } from '@/app/api/jobs/route';
@@ -72,6 +72,14 @@ describe('GET /api/admin/logs', () => {
 });
 
 describe('public lists are always bounded', () => {
+  it('returns a real empty list for no matches after applying filters and paging', async () => {
+    db.queue({ data: [], error: null });
+    const response = await jobs(get('/api/jobs?q=empty&batch_year=2029%2B&limit=24&page=2'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
+    expect(db.of('range')[0]).toMatchObject({ table: 'filter_jobs', args: [24, 47] });
+  });
+
   it.each([
     ['/api/jobs', jobs, [0, 49]],
     ['/api/jobs?limit=5000&offset=20', jobs, [20, 119]],

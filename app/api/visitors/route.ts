@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sharedRateLimit } from '@/lib/sharedRateLimit';
+import { rateLimit } from '@/lib/rateLimit';
 
 export async function POST(req: NextRequest) {
   // VisitorPing calls this once per browser session; anything much above
@@ -30,7 +31,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // Unauthenticated service-role read: bound it like the other public reads (#67)
+  const limited = rateLimit(req, { limit: 120, windowMs: 60_000, prefix: 'visitors' });
+  if (limited) return limited;
+
   try {
     const { data, error } = await supabaseAdmin
       .from('site_stats')

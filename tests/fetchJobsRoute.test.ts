@@ -313,6 +313,37 @@ describe('GET /api/cron/fetch-jobs', () => {
     }
   });
 
+  it('refuses a manual run the browser marks as cross-site (#70)', async () => {
+    const { status } = await run('', { 'x-admin-key': 'admin-secret', 'sec-fetch-site': 'cross-site' });
+    expect(status).toBe(403);
+    expect(db.automation_logs ?? []).toHaveLength(0);
+  });
+
+  it('keeps Unstop listings whose fields have the wrong types (#68)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://unstop.com/')) {
+        return new Response(JSON.stringify({ data: { data: [
+          unstopItem('Odd Intern', 'Weird Co', {
+            salary: { amount: 5 }, region: 42, regnRequirements: { end_regn_dt: 'not a date' },
+          }),
+          unstopItem('Long Intern', 'Big Co', { salary: 'x'.repeat(500), region: 'Pune' }),
+        ] } }), { status: 200 });
+      }
+      return new Response('{"ok":true}', { status: 200 });
+    }));
+
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body.added_to_pending).toBe(2);
+    const odd  = db.pending_jobs.find(r => r.title === 'Odd Intern')!;
+    const long = db.pending_jobs.find(r => r.title === 'Long Intern')!;
+    expect(typeof odd.salary === 'string' || odd.salary === null).toBe(true);
+    expect(odd.location).toBe('42');
+    expect(odd.deadline).toBeNull();
+    expect(String(long.salary).length).toBeLessThanOrEqual(100);
+  });
+
   it('inserts nothing and logs an error when the duplicate lookup fails', async () => {
     mode.failLookup = true;
     const { status, body } = await run();

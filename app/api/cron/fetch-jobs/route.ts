@@ -100,6 +100,20 @@ function extractSalaryFromText(text: string): string | null {
   }
   return null;
 }
+/**
+ * A third-party value as trimmed text of at most `max` characters, or null.
+ * Sources sometimes send numbers or objects where text is expected; one
+ * such value used to fail the whole bulk insert (#68).
+ */
+function textField(value: unknown, max: number): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const s = String(value).replace(/\s+/g, ' ').trim();
+  return s ? s.slice(0, max) : null;
+}
+
+/** Rows retried at once when a bulk insert fails (bounds the run's duration, #68). */
+const RETRY_CONCURRENCY = 10;
+
 async function saveLog(entry: {
   trigger_type:        string;
   query:               string;
@@ -179,20 +193,23 @@ async function fetchUnstop(query: string): Promise<Job[]> {
         const unit = (stipend.unit ?? '').toLowerCase().includes('month') ? '/mo' :
                      (stipend.unit ?? '').toLowerCase().includes('year')  ? ' PA' : '';
         salary = formatInrRange(Number(stipend.min), stipend.max ? Number(stipend.max) : null, unit);
-      } else if (i.salary) {
-        salary = i.salary; // plain string fallback
+      } else {
+        salary = textField(i.salary, 100); // plain string fallback (#68: never a non-string)
       }
       // Last resort: extract salary from description text
       if (!salary) salary = extractSalaryFromText(i.details ?? '');
       return {
-        title:       (i.title ?? '').trim(),
-        company:     (i.organisation?.name ?? 'Unknown').trim(),
-        location:    i.region === 'online' ? 'Remote' : (i.region ?? 'India'),
+        title:       textField(i.title, 300) ?? '',
+        company:     textField(i.organisation?.name, 200) ?? 'Unknown',
+        location:    i.region === 'online' ? 'Remote' : (textField(i.region, 200) ?? 'India'),
         type:        i.subtype === 'internships' ? 'Internship' : normalizeJobType('', i.title ?? ''),
         description: formatJobDescription(i.details ?? ''),
         apply_link:  safeHttpUrl(i.seo_url) ?? `https://unstop.com/${i.type ?? 'internships'}/${i.id}`,
         salary,
-        deadline:    i.regnRequirements?.end_regn_dt ?? null,
+        // Only a parseable date: a malformed value would fail the insert (#68)
+        deadline:    typeof i.regnRequirements?.end_regn_dt === 'string' &&
+                     !Number.isNaN(Date.parse(i.regnRequirements.end_regn_dt))
+                       ? i.regnRequirements.end_regn_dt : null,
         source:      'unstop',
       };
     });
@@ -536,6 +553,12 @@ export async function GET(req: NextRequest) {
   const isCron     = !!cronSecret && safeEqual(authHeader, `Bearer ${cronSecret}`);
 
   if (!isCron) {
+    // A manual run changes data on a GET. The SameSite=Strict session cookie
+    // already isn't sent cross-site; also refuse any browser request the
+    // browser itself marks as cross-site (defence in depth, #70).
+    if (req.headers.get('sec-fetch-site') === 'cross-site') {
+      return Response.json({ error: 'Forbidden' }, { status: 403 });
+    }
     const authError = await checkAdminAuth(req);
     if (authError) return authError;
   }
@@ -639,12 +662,15 @@ export async function GET(req: NextRequest) {
     } else {
       // One bad row fails the whole statement — retry individually so the
       // good rows still land and the bad ones are reported.
+      // Retried RETRY_CONCURRENCY at a time: one by one, ~150 rows of DB
+      // round trips could outlast maxDuration (#68).
       console.warn('[cron] bulk insert failed, retrying per row:', bulk.error);
-      for (const row of rows) {
-        const one = await insertPending([row]);
-        if (one.error)         errors.push(one.error);
-        else if (one.inserted) newCount++;
-        else                   dupeCount++;
+      for (const group of chunk(rows, RETRY_CONCURRENCY)) {
+        for (const one of await Promise.all(group.map(row => insertPending([row])))) {
+          if (one.error)         errors.push(one.error);
+          else if (one.inserted) newCount++;
+          else                   dupeCount++;
+        }
       }
     }
   }

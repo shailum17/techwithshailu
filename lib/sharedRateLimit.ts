@@ -62,10 +62,13 @@ export async function sharedRateLimit(
     });
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
-    if (!row) throw new Error('empty rate_limit_hit result');
+    if (typeof row?.allowed !== 'boolean' || !Number.isFinite(Date.parse(row.reset_at))) {
+      throw new Error('Invalid rate limit response');
+    }
     return row.allowed ? null : tooMany(limit, new Date(row.reset_at));
-  } catch (err) {
-    console.warn('[sharedRateLimit] falling back to in-memory limiter:', err instanceof Error ? err.message : err);
+  } catch {
+    // Stable alert identifier without addresses, request keys or database details.
+    console.error('shared_rate_limit_fallback', { scope: prefix.split(':')[0] });
     return rateLimit(req, { limit, windowMs, prefix, peek });
   }
 }

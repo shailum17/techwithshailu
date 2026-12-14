@@ -80,6 +80,14 @@ const nextConfig = {
               "upgrade-insecure-requests",
             ].join('; '),
           },
+          // Opt in on staging. Keep the enforced bootstrap policy unchanged.
+          ...(process.env.CSP_REPORT_ONLY === 'true' ? [
+            { key: 'Reporting-Endpoints', value: 'scripts="/api/csp-report"' },
+            {
+              key: 'Content-Security-Policy-Report-Only',
+              value: "script-src 'self' https://vercel.live; report-to scripts; report-uri /api/csp-report",
+            },
+          ] : []),
           // Cross-origin isolation headers
           {
             key: 'X-DNS-Prefetch-Control',
