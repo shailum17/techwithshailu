@@ -3,8 +3,8 @@
 import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
 import { useState, useRef } from 'react';
 import VoteButton from '@/components/VoteButton';
-import { motion, type Variants } from 'framer-motion';
 import { compareTools, type ToolSort } from './sort';
+import styles from './ToolGrid.module.css';
 
 /* ── Types ────────────────────────────────────────────────────── */
 export interface AiTool {
@@ -291,12 +291,6 @@ export default function AIToolsClient({
     .filter(t => !q || t.name.toLowerCase().includes(q.toLowerCase()) || (t.description ?? '').toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => compareTools(a, b, sort));
 
-  const containerVariants = { hidden: {}, visible: { transition: { staggerChildren: 0.05 } } };
-  const cardVariants: Variants = {
-    hidden:  { opacity: 0, y: 20, scale: 0.97 },
-    visible: { opacity: 1, y: 0,  scale: 1, transition: { duration: 0.3, ease: 'easeOut' } },
-  };
-
   return (
     <div className="pt-20 min-h-screen" style={{ background: '#080808' }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -458,23 +452,21 @@ export default function AIToolsClient({
             </p>
 
             {filtered.length > 0 ? (
-              <motion.div
-                variants={containerVariants}
-                initial="hidden"
-                animate="visible"
-                key={`${activeCategory}-${q}-${sort}`}
-                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
-              >
-                {filtered.map(tool => (
-                  <motion.div
-                    key={tool.id ?? tool.name}
-                    variants={cardVariants}
-                    onClick={() => setActiveCard(activeCard === tool.name ? null : tool.name)}
-                  >
-                    <ToolCard tool={tool} active={activeCard === tool.name} />
-                  </motion.div>
-                ))}
-              </motion.div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {filtered.map((tool, index) => {
+                  const animate = !q && index < 6;
+                  return (
+                    <div
+                      key={tool.id ?? tool.name}
+                      className={animate ? styles.enter : undefined}
+                      style={animate ? { animationDelay: `${index * 40}ms` } : undefined}
+                      onClick={() => setActiveCard(activeCard === tool.name ? null : tool.name)}
+                    >
+                      <ToolCard tool={tool} active={activeCard === tool.name} />
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div className="rounded-2xl p-12 text-center"
                    style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)' }}>
