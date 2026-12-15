@@ -1,6 +1,7 @@
 'use client';
 
 import { compactCount } from '@/lib/utils';
+import { startHeroCanvas } from '@/lib/heroCanvas';
 import { useEffect, useRef, useState } from 'react';
 import {
   motion,
@@ -29,8 +30,6 @@ function GatewayFlowCanvas() {
 
     let width = 0;
     let height = 0;
-    let rafId = 0;
-    let destroyed = false;
 
     interface Particle { t: number; speed: number }
     interface Path {
@@ -76,7 +75,6 @@ function GatewayFlowCanvas() {
     }
 
     function render() {
-      if (destroyed) return;
       ctx!.clearRect(0, 0, width, height);
 
       const cx = width  / 2;
@@ -125,24 +123,15 @@ function GatewayFlowCanvas() {
           ctx!.fillRect(pos.x - 1, pos.y - 1, 2, 2);
         }
       }
-
-      rafId = requestAnimationFrame(render);
     }
 
-    resize();
-    window.addEventListener('resize', resize);
-    render();
-
-    return () => {
-      destroyed = true;
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
-    };
+    return startHeroCanvas(canvas, resize, render);
   }, []);
 
   return (
     <canvas
       ref={canvasRef}
+      aria-hidden="true"
       className="absolute inset-0 w-full h-full pointer-events-none"
       style={{ zIndex: 0 }}
     />
