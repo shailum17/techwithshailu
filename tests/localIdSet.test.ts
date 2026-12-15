@@ -56,6 +56,27 @@ describe('localIdSet (#51)', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the last confirmed count and retries the same upvote or removal (FE-11)', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({}, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ votes: 11 }))
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(Response.json({ votes: 10 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(saveVote('tool', true, updatedAt)).rejects.toThrow();
+    expect(restoreVote('tool', 10, updatedAt)).toEqual({ pressed: false, count: 10 });
+    await saveVote('tool', true, updatedAt);
+    await expect(saveVote('tool', false, updatedAt)).rejects.toThrow();
+    expect(restoreVote('tool', 10, updatedAt)).toEqual({ pressed: true, count: 11 });
+    await saveVote('tool', false, updatedAt);
+    expect(restoreVote('tool', 10, updatedAt)).toEqual({ pressed: false, count: 10 });
+
+    const requests = fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+    expect(requests.map(r => r.delta)).toEqual([1, 1, -1, -1]);
+    expect(new Set(requests.map(r => r.browserId)).size).toBe(1);
+  });
+
   it('ignores corrupt data and unavailable storage', () => {
     store.k = '{not json';
     expect(readIdSet('k').size).toBe(0);

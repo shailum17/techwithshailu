@@ -13,6 +13,7 @@ import {
   AnimatePresence,
 } from 'framer-motion';
 import MagneticButton from './MagneticButton';
+import styles from './HeroSection.module.css';
 
 /* ─────────────────────────────────────────────────────────────
    GATEWAY FLOW CANVAS
@@ -152,7 +153,8 @@ function NumberTicker({ value, suffix = '' }: { value: number; suffix?: string }
     if (!inView) return;
     // Animate from 0 → value when the stat enters the viewport
     mVal.set(0);
-    requestAnimationFrame(() => mVal.set(value));
+    const frame = requestAnimationFrame(() => mVal.set(value));
+    return () => cancelAnimationFrame(frame);
   }, [inView, mVal, value]);
 
   useEffect(() =>
@@ -174,20 +176,18 @@ function RotatingWord() {
     return () => clearInterval(t);
   }, []);
   return (
-    <span className="relative inline-block overflow-hidden align-bottom" style={{ minWidth: '200px' }}>
-      <AnimatePresence mode="wait">
-        <motion.span
-          key={idx}
-          initial={{ y: 54, opacity: 0 }}
-          animate={{ y: 0,  opacity: 1 }}
-          exit={{ y: -54, opacity: 0 }}
-          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-          className="inline-block text-lime"
-        >
-          {WORDS[idx]}
-        </motion.span>
-      </AnimatePresence>
-    </span>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.span
+        key={idx}
+        initial={{ y: 54, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: -54, opacity: 0 }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+        className="inline-block"
+      >
+        {WORDS[idx]}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -203,11 +203,7 @@ function HeroCharacter() {
         className="absolute inset-x-4 bottom-0 h-16 rounded-full blur-2xl"
         style={{ background: 'rgba(168,230,61,0.18)' }}
       />
-      <motion.div
-        animate={{ y: [0, -10, 0] }}
-        transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ willChange: 'transform' }}
-      >
+      <div className={styles.character}>
       {/* unDraw "In the zone" (undraw.co), recoloured: public/illustrations/hero-in-the-zone.svg */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -218,7 +214,7 @@ function HeroCharacter() {
         height={227}
         className="relative block w-full h-auto drop-shadow-[0_0_28px_rgba(168,230,61,0.2)]"
       />
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -235,6 +231,17 @@ interface HeroStats {
 
 /* ─── HeroSection ────────────────────────────────────────────── */
 export default function HeroSection({ stats }: { stats?: HeroStats }) {
+  // The server and first client render are static. Only start JS motion
+  // after reading the browser preference, and stop on a live change.
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setAnimate(!preference.matches);
+    update();
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
+
   const liveStats = [
     { label: 'Students Reached', value: stats?.students ?? 0,   suffix: '+' },
     { label: 'Jobs Listed',       value: stats?.jobs      ?? 0,  suffix: '+' },
@@ -261,13 +268,14 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
   const by2    = useTransform(smY, [-400, 400], [18, -18]);
 
   useEffect(() => {
+    if (!animate) return;
     const h = (e: MouseEvent) => {
       mouseX.set(e.clientX - window.innerWidth  / 2);
       mouseY.set(e.clientY - window.innerHeight / 2);
     };
     window.addEventListener('mousemove', h);
     return () => window.removeEventListener('mousemove', h);
-  }, [mouseX, mouseY]);
+  }, [animate, mouseX, mouseY]);
 
   return (
     <section
@@ -314,7 +322,7 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
           zIndex: 2, width: 600, height: 600,
           top: '5%', left: '18%',
           background: 'radial-gradient(circle, rgba(155,127,232,0.14) 0%, transparent 70%)',
-          x: bx1, y: by1,
+          x: animate ? bx1 : 0, y: animate ? by1 : 0,
         }}
       />
       <motion.div
@@ -323,7 +331,7 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
           zIndex: 2, width: 350, height: 350,
           bottom: '10%', right: '12%',
           background: 'radial-gradient(circle, rgba(168,230,61,0.1) 0%, transparent 70%)',
-          x: bx2, y: by2,
+          x: animate ? bx2 : 0, y: animate ? by2 : 0,
         }}
       />
 
@@ -333,91 +341,68 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
       {/* ── Main content ── */}
       <motion.div
         className="relative text-center px-4 max-w-4xl mx-auto"
-        style={{ zIndex: 10, y: yContent, opacity: fade, scale }}
+        style={{ zIndex: 10, y: animate ? yContent : 0, opacity: animate ? fade : 1, scale: animate ? scale : 1 }}
       >
         {/* Status pill */}
-        <motion.div
-          initial={{ opacity: 0, y: -16, scale: 0.88 }}
-          animate={{ opacity: 1, y: 0,  scale: 1 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 mb-8 cursor-default"
+        <div
+          className={`${styles.pill} inline-flex items-center gap-2 rounded-full px-4 py-1.5 mb-8 cursor-default`}
           style={{ background: 'rgba(168,230,61,0.07)', border: '1px solid rgba(168,230,61,0.22)' }}
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-lime animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full bg-lime motion-safe:animate-pulse" />
           <span className="text-lime text-sm font-medium tracking-wide">Built for CS Students in India</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-lime animate-pulse" />
-        </motion.div>
+          <span className="w-1.5 h-1.5 rounded-full bg-lime motion-safe:animate-pulse" />
+        </div>
 
         {/* Headline */}
         <div className="overflow-hidden mb-2">
-          <motion.h1
-            className="font-poppins font-extrabold text-5xl sm:text-6xl md:text-7xl leading-[1.1] text-center text-balance"
-            initial={{ y: 80, opacity: 0 }}
-            animate={{ y: 0,  opacity: 1 }}
-            transition={{ delay: 0.15, duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <h1 className={`${styles.headline} font-poppins font-extrabold text-5xl sm:text-6xl md:text-7xl leading-[1.1] text-center text-balance`}>
             <span className="text-white">Your One-Stop Hub for Tech </span>
-            <RotatingWord />
-          </motion.h1>
+            <span className="relative inline-block overflow-hidden align-bottom text-lime motion-safe:min-w-[200px]">
+              {animate ? <RotatingWord /> : WORDS[0]}
+            </span>
+          </h1>
         </div>
 
         {/* Sub */}
-        <motion.p
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.45, duration: 0.55 }}
-          className="text-gray-300 text-lg md:text-xl max-w-2xl mx-auto mt-5 mb-10 leading-relaxed font-light"
-        >
+        <p className={`${styles.description} text-gray-300 text-lg md:text-xl max-w-2xl mx-auto mt-5 mb-10 leading-relaxed font-light`}>
           Curated{' '}
           <span className="text-lime font-medium">jobs, AI tools, roadmaps & blogs</span>
           {' '}— everything a CS fresher needs to{' '}
           <span className="text-white font-medium">land their dream role.</span>
-        </motion.p>
+        </p>
 
         {/* CTAs */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.65, duration: 0.5 }}
-          className="flex flex-col sm:flex-row gap-4 justify-center mb-12"
-        >
-          <MagneticButton href="/jobs" className="btn-lime btn-primary-pulse inline-block px-10 py-4 text-base font-bold rounded-xl">
+        <div className={`${styles.actions} flex flex-col sm:flex-row gap-4 justify-center mb-12`}>
+          <MagneticButton motionEnabled={animate} href="/jobs" className="btn-lime btn-primary-pulse motion-reduce:!animate-none inline-block px-10 py-4 text-base font-bold rounded-xl">
             Browse Jobs
           </MagneticButton>
           <MagneticButton
+            motionEnabled={animate}
             href="/resources"
             className="inline-block px-10 py-4 text-base rounded-xl font-semibold text-white/80 hover:text-white hover:bg-white/8 transition-all duration-200"
             style={{ border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.04)' }}
           >
             Explore Resources
           </MagneticButton>
-        </motion.div>
+        </div>
 
         {/* Social proof — real visitor count; hidden when it isn't available */}
         {(stats?.students ?? 0) > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.85, duration: 0.5 }}
-          className="flex items-center justify-center gap-2.5"
-        >
+        <div className={`${styles.proof} flex items-center justify-center gap-2.5`}>
           <span className="inline-flex items-center gap-1.5 text-sm font-medium px-3 py-1 rounded-full"
             style={{ background: 'rgba(168,230,61,0.1)', color: '#A8E63D', border: '1px solid rgba(168,230,61,0.2)' }}>
-            <span className="w-1.5 h-1.5 rounded-full bg-lime animate-pulse"/>
+            <span className="w-1.5 h-1.5 rounded-full bg-lime motion-safe:animate-pulse"/>
             {compactCount(stats?.students ?? 0)}+
           </span>
           <span className="text-gray-400 text-sm">students already learning together</span>
-        </motion.div>
+        </div>
         )}
       </motion.div>
 
       {/* ── Stats bar ── */}
       <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 1.0, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        style={{ zIndex: 10, y: yStats }}
-        className="relative w-full max-w-3xl mx-auto mt-16 px-4"
+        style={{ zIndex: 10, y: animate ? yStats : 0 }}
+        className={`${styles.stats} relative w-full max-w-3xl mx-auto mt-16 px-4`}
       >
         <div
           className="relative rounded-2xl px-6 py-6 grid grid-cols-2 md:grid-cols-4 gap-6 overflow-hidden"
@@ -430,62 +415,52 @@ export default function HeroSection({ stats }: { stats?: HeroStats }) {
         >
           {/* Animated sweep line */}
           <div className="absolute top-0 left-0 right-0 h-px overflow-hidden pointer-events-none">
-            <motion.div
+            {animate && <motion.div
               className="h-px w-28 rounded-full"
               style={{ background: 'linear-gradient(90deg, transparent, #A8E63D, transparent)' }}
               animate={{ x: ['-10%', '110%'] }}
               transition={{ duration: 3.5, repeat: Infinity, ease: 'linear', repeatDelay: 2 }}
-            />
+            />}
           </div>
           {liveStats.map(({ label, value, suffix }, i) => (
-            <motion.div key={label} className="text-center"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 1.1 + i * 0.08 }}>
+            <div key={label} className={`${styles.stat} text-center`} style={{ animationDelay: `${1.1 + i * 0.08}s` }}>
               <p className="font-poppins font-bold text-2xl text-lime tabular-nums">
-                <NumberTicker value={value} suffix={suffix} />
+                {animate ? <NumberTicker value={value} suffix={suffix} /> : `${value.toLocaleString()}${suffix}`}
               </p>
               <p className="text-gray-400 text-xs mt-1 font-light">{label}</p>
-            </motion.div>
+            </div>
           ))}
         </div>
       </motion.div>
 
       {/* ── Chip marquee ── */}
-      <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-        transition={{ delay: 1.3, duration: 0.7 }}
-        style={{ zIndex: 10 }}
-        className="relative w-full mt-10 overflow-hidden"
-      >
-        <div className="absolute left-0 top-0 bottom-0 w-24 z-10 pointer-events-none"
+      <div className={`${styles.marquee} relative z-10 w-full mt-10 overflow-hidden`}>
+        <div className="absolute left-0 top-0 bottom-0 w-24 z-10 pointer-events-none motion-reduce:hidden"
           style={{ background: 'linear-gradient(to right, #080808, transparent)' }} />
-        <div className="absolute right-0 top-0 bottom-0 w-24 z-10 pointer-events-none"
+        <div className="absolute right-0 top-0 bottom-0 w-24 z-10 pointer-events-none motion-reduce:hidden"
           style={{ background: 'linear-gradient(to left, #080808, transparent)' }} />
-        <div className="flex gap-3 w-max animate-marquee-chips">
+        <div className="flex gap-3 w-max animate-marquee-chips motion-reduce:!animate-none motion-reduce:w-full motion-reduce:flex-wrap motion-reduce:justify-center">
           {[...CHIPS, ...CHIPS].map((chip, i) => (
-            <span key={i}
-              className="whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-light text-slate-500 flex-shrink-0 tracking-wide"
+            <span key={i} aria-hidden={i >= CHIPS.length || undefined}
+              className={`whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-light text-slate-500 flex-shrink-0 tracking-wide ${i >= CHIPS.length ? 'motion-reduce:hidden' : ''}`}
               style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.06)' }}>
               {chip}
             </span>
           ))}
         </div>
-      </motion.div>
+      </div>
 
       {/* ── Scroll hint ── */}
       <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-        transition={{ delay: 1.6, duration: 0.6 }}
-        style={{ zIndex: 10, opacity: fade }}
-        className="relative mt-10 flex flex-col items-center gap-1 text-slate-600"
+        style={{ zIndex: 10, opacity: animate ? fade : 1 }}
+        className={`${styles.hint} relative mt-10 flex flex-col items-center gap-1 text-slate-600`}
       >
         <span className="text-xs tracking-[0.2em] uppercase font-light">Scroll</span>
-        <motion.div animate={{ y: [0, 6, 0] }} transition={{ repeat: Infinity, duration: 1.5 }}>
+        <div className={styles.arrow}>
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 9l-7 7-7-7" />
           </svg>
-        </motion.div>
+        </div>
       </motion.div>
     </section>
   );

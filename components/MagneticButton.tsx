@@ -11,6 +11,7 @@ interface MagneticButtonProps {
   target?: string;
   rel?: string;
   onClick?: () => void;
+  motionEnabled?: boolean;
 }
 
 /**
@@ -25,6 +26,7 @@ export default function MagneticButton({
   target,
   rel,
   onClick,
+  motionEnabled = true,
 }: MagneticButtonProps) {
   const ref = useRef<HTMLElement>(null);
   const x = useMotionValue(0);
@@ -45,9 +47,9 @@ export default function MagneticButton({
   };
 
   const props = {
-    style: { x, y, ...styleProp },
-    onMouseMove: handleMove,
-    onMouseLeave: handleLeave,
+    style: { x: motionEnabled ? x : 0, y: motionEnabled ? y : 0, ...styleProp },
+    onMouseMove: motionEnabled ? handleMove : undefined,
+    onMouseLeave: motionEnabled ? handleLeave : undefined,
     transition: { type: 'spring' as const, stiffness: 200, damping: 15 },
     className,
     onClick,

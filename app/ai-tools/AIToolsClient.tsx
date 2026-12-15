@@ -260,8 +260,9 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
 }
 
 /* ── Main client component ────────────────────────────────────── */
-export default function AIToolsClient({ initialTools }: { initialTools: AiTool[] }) {
-  const filters = readToolFilters(useSearchParams());
+export default function AIToolsClient({ initialTools }: { initialTools: AiTool[] | null }) {
+  const params = useSearchParams();
+  const filters = readToolFilters(params);
   const { category: activeCategory, pricing, sort } = filters;
   const [draft, setDraft] = useState<string | null>(null);
   const q = draft ?? filters.q;
@@ -272,6 +273,24 @@ export default function AIToolsClient({ initialTools }: { initialTools: AiTool[]
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
+
+  if (initialTools === null) {
+    const query = params?.toString();
+    return (
+      <div className="min-h-screen px-4 pt-32">
+        <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-surface p-8 text-center">
+          <h1 className="font-poppins text-xl font-semibold text-ink">AI Tools Directory</h1>
+          <p role="alert" className="my-4 text-sm text-white/80">
+            We couldn’t load AI tools right now. Retrying will keep your search and filters.
+          </p>
+          {/* Request fresh data even if client-side navigation is unavailable. */}
+          <a href={query ? `/ai-tools?${query}` : '/ai-tools'} className="btn-lime inline-block px-6 py-2 text-sm">
+            Retry
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   // All tools are already loaded. Next's history integration updates
   // useSearchParams without a new server request for every keystroke.
