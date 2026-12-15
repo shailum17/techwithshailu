@@ -1,9 +1,11 @@
 'use client';
 
 import { safeHttpUrl, toLogoDomain } from '@/lib/validate';
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import VoteButton from '@/components/VoteButton';
 import { compareTools, type ToolSort } from './sort';
+import { CATEGORIES, readToolFilters, toolFiltersUrl, type ToolFilters } from './filters';
 import styles from './ToolGrid.module.css';
 
 /* ── Types ────────────────────────────────────────────────────── */
@@ -24,14 +26,6 @@ export interface AiTool {
 }
 
 /* ── Category config ──────────────────────────────────────────── */
-const CATEGORIES = [
-  'Chatbots', 'Coding', 'Writing', 'Image', 'Video', 'Audio',
-  'Presentations', 'Emails', 'Spreadsheet', 'Meetings',
-  'Workflows', 'Scheduling', 'Graphic Design', 'Knowledge',
-  'Research', 'Agent', 'Career & Resume',
-] as const;
-type Cat = typeof CATEGORIES[number];
-
 const categoryColors: Record<string, string> = {
   Chatbots:           'text-emerald-400 bg-emerald-950 border-emerald-800',
   Coding:             'text-purple-400 bg-purple-950 border-purple-800',
@@ -266,20 +260,33 @@ function ToolCard({ tool, active }: { tool: AiTool; active: boolean }) {
 }
 
 /* ── Main client component ────────────────────────────────────── */
-export default function AIToolsClient({
-  initialTools,
-  initialCategory,
-  initialQ,
-}: {
-  initialTools: AiTool[];
-  initialCategory?: string;
-  initialQ?: string;
-}) {
-  const [activeCategory, setActiveCategory] = useState<Cat | 'All'>((initialCategory as Cat) || 'All');
-  const [q,       setQ]       = useState(initialQ || '');
-  const [pricing, setPricing] = useState<'All' | 'Free' | 'Paid'>('All');
-  const [sort,    setSort]    = useState<ToolSort>('popular');
+export default function AIToolsClient({ initialTools }: { initialTools: AiTool[] }) {
+  const filters = readToolFilters(useSearchParams());
+  const { category: activeCategory, pricing, sort } = filters;
+  const [draft, setDraft] = useState<string | null>(null);
+  const q = draft ?? filters.q;
   const [activeCard, setActiveCard] = useState<string | null>(null);
+
+  useEffect(() => {
+    const restore = () => setDraft(null);
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
+  // All tools are already loaded. Next's history integration updates
+  // useSearchParams without a new server request for every keystroke.
+  function update(changes: Partial<ToolFilters>, replace = false) {
+    const href = toolFiltersUrl(window.location.href, changes);
+    if (href === window.location.href) return;
+    if (replace) window.history.replaceState(null, '', href);
+    else window.history.pushState(null, '', href);
+  }
+
+  function search(value: string) {
+    // One history entry per edit, so Back restores the previous search.
+    update({ q: value }, draft !== null);
+    setDraft(value);
+  }
 
   /* Derived counts from live data */
   const catCount: Record<string, number> = {};
@@ -310,16 +317,17 @@ export default function AIToolsClient({
               {/* Quick filters */}
               <div>
                 <p className="text-xs font-semibold text-ink-faint uppercase tracking-wider mb-2">Quick Filters</p>
-                {[
-                  { label: 'All Tools', count: initialTools.length },
-                  { label: 'Free',      count: initialTools.filter(t => t.is_free).length },
-                  { label: 'Paid',      count: initialTools.filter(t => !t.is_free).length },
-                ].map(({ label, count }) => (
-                  <button key={label}
-                    className="w-full flex items-center justify-between text-sm py-1.5 px-2 rounded-lg
-                               text-ink-muted hover:text-ink hover:bg-surface-hover transition-colors text-left">
-                    <span>{label}</span>
-                    <span className="text-xs text-ink-faint">{count}</span>
+                {(['All', 'Free', 'Paid'] as const).map(value => (
+                  <button key={value} aria-pressed={pricing === value}
+                    onClick={() => update({ pricing: value })}
+                    className={`w-full flex items-center justify-between text-sm py-1.5 px-2 rounded-lg
+                               hover:bg-surface-hover transition-colors text-left ${
+                                 pricing === value ? 'text-lime font-medium' : 'text-ink-muted hover:text-ink'
+                               }`}>
+                    <span>{value === 'All' ? 'All Tools' : value}</span>
+                    <span className="text-xs text-ink-faint">
+                      {value === 'All' ? initialTools.length : initialTools.filter(t => t.is_free === (value === 'Free')).length}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -329,7 +337,8 @@ export default function AIToolsClient({
                 <p className="text-xs font-semibold text-ink-faint uppercase tracking-wider mb-2">Categories</p>
                 {CATEGORIES.map(cat => (
                   <button key={cat}
-                    onClick={() => setActiveCategory(cat === activeCategory ? 'All' : cat)}
+                    aria-pressed={activeCategory === cat}
+                    onClick={() => update({ category: cat === activeCategory ? 'All' : cat })}
                     className={`w-full flex items-center justify-between text-sm py-1.5 px-2 rounded-lg
                                 transition-colors text-left ${
                                   activeCategory === cat
@@ -353,7 +362,7 @@ export default function AIToolsClient({
                     <div className="flex items-center gap-2">
                       <input type="checkbox"
                         checked={pricing === label}
-                        onChange={() => setPricing(pricing === label ? 'All' : label)}
+                        onChange={() => update({ pricing: pricing === label ? 'All' : label })}
                         className="accent-lime" />
                       <span className="text-sm text-ink-muted group-hover:text-ink transition-colors">{label}</span>
                     </div>
@@ -373,7 +382,8 @@ export default function AIToolsClient({
                   { label: 'A–Z',          value: 'az' },
                 ].map(({ label, value }) => (
                   <button key={value}
-                    onClick={() => setSort(value as typeof sort)}
+                    aria-pressed={sort === value}
+                    onClick={() => update({ sort: value as ToolSort })}
                     className={`w-full text-left text-sm py-1.5 px-2 rounded-lg transition-colors ${
                       sort === value
                         ? 'text-lime font-medium'
@@ -400,7 +410,8 @@ export default function AIToolsClient({
             <div className="flex flex-wrap gap-2 mb-5">
               {(['All', ...CATEGORIES] as const).map(cat => (
                 <button key={cat}
-                  onClick={() => setActiveCategory(cat)}
+                  aria-pressed={activeCategory === cat}
+                  onClick={() => update({ category: cat })}
                   className={`text-sm px-4 py-1.5 rounded-full border transition-all ${
                     activeCategory === cat
                       ? 'text-lime font-semibold'
@@ -424,13 +435,17 @@ export default function AIToolsClient({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" />
                 </svg>
-                <input type="text" value={q} onChange={e => setQ(e.target.value)}
+                <input type="text" aria-label="Search AI tools" value={q}
+                  onChange={e => search(e.target.value)}
                   placeholder="Search AI tools..."
                   className="w-full rounded-xl px-4 py-2.5 pl-10 pr-16
                              text-ink placeholder-ink-faint text-sm focus:outline-none"
                   style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)' }}
                   onFocus={e => (e.currentTarget.style.borderColor = 'rgba(168,230,61,0.5)')}
-                  onBlur={e  => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
+                  onBlur={e => {
+                    setDraft(null);
+                    e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+                  }}
                 />
                 <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-faint
                                   rounded px-1.5 py-0.5 font-mono pointer-events-none"
@@ -438,7 +453,7 @@ export default function AIToolsClient({
                   ⌘K
                 </kbd>
               </div>
-              <select value={sort} onChange={e => setSort(e.target.value as typeof sort)}
+              <select aria-label="Sort AI tools" value={sort} onChange={e => update({ sort: e.target.value as ToolSort })}
                 className="rounded-xl px-4 py-2.5 text-ink text-sm focus:outline-none cursor-pointer"
                 style={{ background: '#0E0E0E', border: '1px solid rgba(255,255,255,0.08)' }}>
                 <option value="popular">Most Popular</option>
