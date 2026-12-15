@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useOptimistic, useRef, useState, useTransition, type KeyboardEvent } from 'react';
+import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { BOOKMARKS_KEY, readIdSet, setIdInSet } from '@/lib/localIdSet';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -28,7 +28,6 @@ export interface Job {
 }
 
 const LOCATIONS   = ['Remote', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Noida', 'Delhi'];
-const DESKTOP_QUERY = '(min-width: 1024px)';
 function toggle(values: string[], item: string) {
   return values.includes(item) ? values.filter(v => v !== item) : [...values, item];
 }
@@ -398,9 +397,6 @@ export default function JobsClient({ jobs, total, filters: initial }: {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const drawer = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const resultsButton = useRef<HTMLButtonElement>(null);
-  const sortControl = useRef<HTMLSelectElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -413,8 +409,7 @@ export default function JobsClient({ jobs, total, filters: initial }: {
     if (!drawerOpen) return;
     const dialog = drawer.current!;
     dialog.showModal();
-    closeButton.current?.focus({ preventScroll: true });
-    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnResize = () => { if (desktop.matches) dialog.close(); };
     desktop.addEventListener('change', closeOnResize);
     const overflow = document.body.style.overflow;
@@ -424,32 +419,6 @@ export default function JobsClient({ jobs, total, filters: initial }: {
       document.body.style.overflow = overflow;
     };
   }, [drawerOpen]);
-
-  function handleDrawerKey(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (event.key === 'Escape') {
-      // Close even from a populated search field, without clearing its value.
-      event.preventDefault();
-      event.currentTarget.close();
-      return;
-    }
-    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-
-    // The sticky header and footer stay mounted as the filter list changes.
-    const first = closeButton.current;
-    const last = resultsButton.current;
-    if (event.target === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first)?.focus();
-    }
-  }
-
-  function handleDrawerClose() {
-    setDrawerOpen(false);
-    // The mobile trigger is hidden after a switch to the desktop layout.
-    const target = window.matchMedia(DESKTOP_QUERY).matches ? sortControl.current : opener.current;
-    target?.focus();
-  }
 
   const q = draft ?? filters.q;
   const { locations, batchYears, jobType, sort, page } = filters;
@@ -521,7 +490,6 @@ export default function JobsClient({ jobs, total, filters: initial }: {
                 {/* Mobile filter button */}
                 <button
                   ref={opener} aria-haspopup="dialog" aria-expanded={drawerOpen}
-                  aria-controls={drawerOpen ? 'job-filters-dialog' : undefined}
                   onClick={() => setDrawerOpen(true)}
                   className="lg:hidden flex items-center gap-1.5 text-sm font-medium
                              text-white/70 hover:text-white rounded-lg px-3 py-1.5
@@ -543,7 +511,6 @@ export default function JobsClient({ jobs, total, filters: initial }: {
               </div>
 
               <select
-                ref={sortControl}
                 value={sort}
                 aria-label="Sort jobs"
                 onChange={e => update({ sort: e.target.value === 'deadline' ? 'deadline' : 'newest' })}
@@ -623,17 +590,16 @@ export default function JobsClient({ jobs, total, filters: initial }: {
       </div>
 
       {drawerOpen && (
-        <dialog ref={drawer} id="job-filters-dialog" aria-label="Job filters"
+        <dialog ref={drawer} aria-label="Job filters"
           className="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none rounded-t-3xl max-h-[85dvh] scroll-pt-14 scroll-pb-24 overflow-y-auto overscroll-contain bg-[#0E0E0E] text-white backdrop:bg-black/70"
-          onKeyDown={handleDrawerKey}
-          onClose={handleDrawerClose}
+          onClose={() => { setDrawerOpen(false); opener.current?.focus(); }}
           onClick={e => { if (e.target === e.currentTarget) drawer.current?.close(); }}>
           <div className="sticky top-0 flex justify-end bg-[#0E0E0E] px-5">
-            <button ref={closeButton} className="py-3 text-white/80 focus-visible:outline-lime" onClick={() => drawer.current?.close()}>Close filters</button>
+            <button className="py-3 text-white/80" onClick={() => drawer.current?.close()}>Close filters</button>
           </div>
           <FiltersPanel {...filterProps} mobile />
           <div className="sticky bottom-0 p-4 bg-[#0E0E0E] border-t border-white/10">
-            <button ref={resultsButton} className="btn-lime w-full py-3 text-sm focus-visible:outline-lime" onClick={() => drawer.current?.close()}>
+            <button className="btn-lime w-full py-3 text-sm" onClick={() => drawer.current?.close()}>
               {busy ? 'Updating jobs…' : total === null ? 'Back to jobs' : `Show ${total} ${total === 1 ? 'result' : 'results'}`}
             </button>
           </div>
