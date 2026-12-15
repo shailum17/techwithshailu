@@ -9,8 +9,8 @@ export const metadata: Metadata = {
   description: 'Curated collection of the best AI tools for writing, coding, image generation, productivity and research. Updated for 2026.',
 };
 
-// No `revalidate`: the page reads searchParams, so it is rendered per
-// request anyway (a revalidate value here had no effect).
+// Render the requested URL's filters and fresh vote counts on the first load.
+export const dynamic = 'force-dynamic';
 
 async function fetchTools(): Promise<AiTool[]> {
   try {
@@ -30,27 +30,14 @@ async function fetchTools(): Promise<AiTool[]> {
   }
 }
 
-export default function AIToolsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string; q?: string }>;
-}) {
+export default function AIToolsPage() {
   return (
     <Suspense fallback={<div className="min-h-screen" style={{ background: '#080808' }} />}>
-      <AIToolsContent searchParams={searchParams} />
+      <AIToolsContent />
     </Suspense>
   );
 }
 
-async function AIToolsContent({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string; q?: string }>;
-}) {
-  const [{ category, q }, tools] = await Promise.all([
-    searchParams,
-    fetchTools(),
-  ]);
-
-  return <AIToolsClient initialTools={tools} initialCategory={category} initialQ={q} />;
+async function AIToolsContent() {
+  return <AIToolsClient initialTools={await fetchTools()} />;
 }

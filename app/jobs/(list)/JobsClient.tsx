@@ -431,7 +431,7 @@ export default function JobsClient({ jobs, total, filters: initial }: {
     const next = { ...filters, q, ...changes, page: 1 };
     startTransition(() => {
       setFilters(next);
-      router.replace(jobsHref(next), { scroll: false });
+      router.push(jobsHref(next), { scroll: false });
     });
   }
   function search(value: string) {
