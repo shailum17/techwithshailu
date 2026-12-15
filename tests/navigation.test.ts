@@ -1,5 +1,21 @@
-import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, it, expect, vi } from 'vitest';
+import Navbar from '@/components/Navbar';
 import { isInAppNavigation, type LinkClick } from '@/lib/navigation';
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/jobs' }));
+
+it('links the collapsed navigation buttons to distinct, inactive panels before hydration (FE-08)', () => {
+  const html = renderToStaticMarkup(createElement(Navbar));
+  const buttons = html.match(/<button\b[^>]*>/g) ?? [];
+  for (const id of ['desktop-resources', 'mobile-menu']) {
+    const controls = buttons.filter(button => button.includes(`aria-controls="${id}"`));
+    expect(controls).toHaveLength(1);
+    expect(controls[0]).toContain('aria-expanded="false"');
+    expect(html).toContain(`<div id="${id}" inert="">`);
+  }
+});
 
 const here = 'https://techwithshailu.in/jobs?type=Internship';
 const click = (over: Partial<LinkClick>): LinkClick => ({

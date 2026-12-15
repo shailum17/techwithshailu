@@ -22,9 +22,19 @@ const navLinks = [
   { href: '/blog',     label: 'Blog' },
 ];
 
+// Keep the target of aria-controls mounted and disable links during exit animations.
+function NavPanel({ id, children }: { id: string; children: React.ReactElement | false }) {
+  return (
+    <div id={id} inert={!children}>
+      <AnimatePresence>{children}</AnimatePresence>
+    </div>
+  );
+}
+
 function ResourcesDropdown({ pathname }: { pathname: string }) {
   const [open, setOpen] = useState(false);
   const ref  = useRef<HTMLLIElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const isActive = pathname.startsWith('/resources');
 
   useEffect(() => {
@@ -38,8 +48,18 @@ function ResourcesDropdown({ pathname }: { pathname: string }) {
   useEffect(() => { setOpen(false); }, [pathname]);
 
   return (
-    <li ref={ref} className="relative">
+    <li ref={ref} className="relative"
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !open) return;
+        event.preventDefault();
+        setOpen(false);
+        trigger.current?.focus();
+      }}>
       <button
+        ref={trigger} type="button" aria-expanded={open} aria-controls="desktop-resources"
         onClick={() => setOpen(!open)}
         className={`flex items-center gap-1 text-sm font-medium pb-1 transition-colors ${
           isActive ? 'text-lime' : 'text-ink-muted hover:text-ink'
@@ -62,7 +82,7 @@ function ResourcesDropdown({ pathname }: { pathname: string }) {
         )}
       </button>
 
-      <AnimatePresence>
+      <NavPanel id="desktop-resources">
         {open && (
           <motion.div
             initial={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -90,6 +110,7 @@ function ResourcesDropdown({ pathname }: { pathname: string }) {
                   <Link
                     key={href}
                     href={href}
+                    onClick={() => setOpen(false)}
                     className={`flex items-start gap-3 px-4 py-2.5 transition-colors group ${
                       isFirst ? 'mb-1' : ''
                     }`}
@@ -117,6 +138,7 @@ function ResourcesDropdown({ pathname }: { pathname: string }) {
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }} className="mt-1 pt-1 px-4 pb-1">
                 <Link
                   href="/resources"
+                  onClick={() => setOpen(false)}
                   className="flex items-center justify-between w-full py-2 text-xs font-medium text-ink-muted hover:text-lime transition-colors group"
                 >
                   <span>See all resources</span>
@@ -128,16 +150,19 @@ function ResourcesDropdown({ pathname }: { pathname: string }) {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </NavPanel>
     </li>
   );
 }
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [menuOpen,  setMenuOpen]  = useState(false);
   const [scrolled,  setScrolled]  = useState(false);
-  const [mobileResourcesOpen, setMobileResourcesOpen] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'menu' | 'resources' | null>(null);
+  const menuOpen = mobilePanel !== null;
+  const mobileResourcesOpen = mobilePanel === 'resources';
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const resourcesButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 60);
@@ -145,10 +170,19 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  useEffect(() => { setMenuOpen(false); setMobileResourcesOpen(false); }, [pathname]);
+  useEffect(() => { setMobilePanel(null); }, [pathname]);
 
   return (
     <header
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMobilePanel(null);
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !menuOpen || event.defaultPrevented) return;
+        event.preventDefault();
+        setMobilePanel(null);
+        menuButton.current?.focus();
+      }}
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         scrolled ? 'py-3' : 'py-4'
       }`}
@@ -215,7 +249,9 @@ export default function Navbar() {
 
         {/* Mobile hamburger */}
         <button className="md:hidden text-ink-muted hover:text-ink"
-          onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle menu">
+          ref={menuButton} type="button" aria-label="Toggle menu"
+          aria-expanded={menuOpen} aria-controls="mobile-menu"
+          onClick={() => setMobilePanel(menuOpen ? null : 'menu')}>
           {menuOpen
             ? <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -228,7 +264,7 @@ export default function Navbar() {
       </nav>
 
       {/* Mobile menu */}
-      <AnimatePresence>
+      <NavPanel id="mobile-menu">
         {menuOpen && (
           <motion.div
             key="mobile-menu"
@@ -242,7 +278,7 @@ export default function Navbar() {
             <ul className="flex flex-col gap-1 pt-3">
               {navLinks.map(({ href, label }) => (
                 <li key={href}>
-                  <Link href={href}
+                  <Link href={href} onClick={() => setMobilePanel(null)}
                     className={`block text-sm font-medium py-2 px-3 rounded-lg transition-colors ${
                       pathname === href
                         ? 'text-lime bg-lime-light'
@@ -253,9 +289,16 @@ export default function Navbar() {
                 </li>
               ))}
 
-              <li>
+              <li onKeyDown={event => {
+                if (event.key !== 'Escape' || !mobileResourcesOpen) return;
+                event.preventDefault();
+                setMobilePanel('menu');
+                resourcesButton.current?.focus();
+              }}>
                 <button
-                  onClick={() => setMobileResourcesOpen(!mobileResourcesOpen)}
+                  ref={resourcesButton} type="button"
+                  aria-expanded={mobileResourcesOpen} aria-controls="mobile-resources"
+                  onClick={() => setMobilePanel(mobileResourcesOpen ? 'menu' : 'resources')}
                   className={`w-full flex items-center justify-between text-sm font-medium
                               py-2 px-3 rounded-lg transition-colors ${
                     pathname.startsWith('/resources')
@@ -274,7 +317,7 @@ export default function Navbar() {
                   </motion.svg>
                 </button>
 
-                <AnimatePresence>
+                <NavPanel id="mobile-resources">
                   {mobileResourcesOpen && (
                     <motion.ul
                       initial={{ opacity: 0, height: 0 }}
@@ -286,7 +329,7 @@ export default function Navbar() {
                     >
                       {resourceLinks.map(({ href, label }) => (
                         <li key={href}>
-                          <Link href={href}
+                          <Link href={href} onClick={() => setMobilePanel(null)}
                             className={`block text-sm py-1.5 px-2 rounded-lg transition-colors ${
                               pathname === href
                                 ? 'text-lime bg-lime-light font-medium'
@@ -298,7 +341,7 @@ export default function Navbar() {
                       ))}
                     </motion.ul>
                   )}
-                </AnimatePresence>
+                </NavPanel>
               </li>
 
               <li className="pt-2">
@@ -310,7 +353,7 @@ export default function Navbar() {
             </ul>
           </motion.div>
         )}
-      </AnimatePresence>
+      </NavPanel>
     </header>
   );
 }
