@@ -43,6 +43,22 @@ describe('formatJobDescription', () => {
     );
     expect(out).not.toMatch(/<script|onmouseover/i);
   });
+
+  it.each(['script', 'style', 'noscript'])('discards %s content with whitespace in the closing tag', tag => {
+    const out = formatJobDescription(
+      `<p>Remote role.</p><${tag}>Hidden content</${tag}  ><ul><li>React</li></ul>`,
+    );
+    expect(out).toBe('<p>Remote role.</p>\n<ul><li>React</li></ul>');
+  });
+
+  it('discards an unfinished script at the end of a description', () => {
+    expect(formatJobDescription('<p>Remote role.</p><script>Hidden content')).toBe('<p>Remote role.</p>');
+  });
+
+  it('preserves adjacent labels and the legacy rupee entity when stripping attributes', () => {
+    const out = formatJobDescription('<p><strong>Pay</strong><span title="a > b">&rupee;15,000</span></p>');
+    expect(out).toBe('<p>Pay ₹15,000</p>');
+  });
 });
 
 describe('known sanitize-html bypass classes (upgraded to 2.18.2)', () => {

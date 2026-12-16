@@ -17,6 +17,7 @@
  *     XSS vectors (event handlers, javascript: URLs, iframes, etc.)
  */
 
+import sanitizeHtml from 'sanitize-html';
 import { sanitizeJobHtml } from '@/lib/sanitize';
 
 // Known section heading keywords → canonical label
@@ -124,8 +125,7 @@ function cleanBullet(text: string): string {
 
 /**
  * Longest raw description processed (characters). Real listings are a few
- * thousand characters; the cap bounds storage and the regex passes below,
- * some of which are quadratic on hostile input (e.g. many unclosed <script).
+ * thousand characters; the cap bounds storage and HTML parsing work.
  */
 export const MAX_RAW_DESCRIPTION_CHARS = 20_000;
 
@@ -133,36 +133,26 @@ export function formatJobDescription(raw: string): string {
   if (!raw || !raw.trim()) return '<p>No description available.</p>';
   if (raw.length > MAX_RAW_DESCRIPTION_CHARS) raw = raw.slice(0, MAX_RAW_DESCRIPTION_CHARS);
 
-  // ── 1. Remove script/style/noscript entirely ──────────────
-  let html = raw
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '');
+  // Parse untrusted HTML before extracting lines. Keep only layout markers,
+  // with no attributes. &rupee; is a legacy feed entity.
+  const html = sanitizeHtml(raw.replace(/&rupee;/gi, '₹'), {
+    allowedTags: [
+      'br', 'li', 'p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'section', 'article', 'header', 'footer', 'blockquote',
+      'span', 'b', 'strong', 'i', 'em', 'td', 'th',
+    ],
+    allowedAttributes: {},
+    // This option replaces the defaults, so retain them and add noscript.
+    nonTextTags: ['script', 'style', 'textarea', 'option', 'xmp', 'noscript'],
+  });
 
-  // ── 2. Strip inline styles & class attrs ──────────────────
-  html = html
-    .replace(/\s+style="[^"]*"/gi, '')
-    .replace(/\s+class="[^"]*"/gi, '')
-    .replace(/\s+id="[^"]*"/gi, '');
-
-  // ── 3. Normalise <br> abuse → newlines ────────────────────
-  html = html.replace(/<br\s*\/?>/gi, '\n');
-
-  // ── 3b. List items → bullet lines, so they survive as <li> ─
-  html = html.replace(/<li\b[^>]*>/gi, '\n• ');
-
-  // ── 4. Split into lines by block-level tags ───────────────
-  // Insert newline before/after block elements
-  html = html
-    .replace(/<\/(p|div|li|h[1-6]|section|article|header|footer|blockquote)>/gi, '\n')
-    .replace(/<(p|div|h[1-6]|section|article|header|footer|blockquote)[^>]*>/gi, '\n');
-
-  // ── 5. Flatten to plain lines ─────────────────────────────
   const lines = html
-    .split('\n')
-    // Tags are removed first, then entities decoded: the result is plain text
-    // (escaped again when rendered), so decoded "<" can never become markup.
-    .map(l => decodeEntities(l.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim())
+    // Keep adjacent labels and table cells separated within a line.
+    .replace(/<\/?(?:span|b|strong|i|em|td|th)>/g, ' ')
+    .replace(/<li>/g, '\n• ')
+    .split(/\n|<[^>]+>/)
+    // Decode only after splitting so encoded markup stays plain text.
+    .map(l => decodeEntities(l).replace(/\s+/g, ' ').trim())
     .filter(l => l.length > 1 && l !== '•');
 
   // ── 6. Parse into sections ────────────────────────────────
