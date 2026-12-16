@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useCallback } from 'react';
+import { safeHttpUrl } from '@/lib/validate';
 
 interface Props {
   value: string;                    // current URL (controlled)
@@ -46,7 +47,9 @@ async function uploadToCloudinary(file: File): Promise<string> {
   });
   if (!res.ok) throw new Error('Upload failed');
   const data = await res.json();
-  return data.secure_url as string;
+  const url = safeHttpUrl(data?.secure_url);
+  if (!url?.startsWith('https://')) throw new Error('Upload returned an invalid image URL.');
+  return url;
 }
 
 export default function ImageUpload({ value, onChange, label = 'Image', hint, size = 56 }: Props) {
@@ -56,6 +59,8 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
   const [error, setError]     = useState('');
   const [imgErr, setImgErr]   = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Keep the original text editable, but preview only a parsed HTTP(S) URL.
+  const previewUrl = safeHttpUrl(value);
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
@@ -171,21 +176,21 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
         {/* Preview thumbnail */}
         <div style={{
           width: size, height: size, borderRadius: 10, flexShrink: 0,
-          background: 'rgba(255,255,255,0.05)', border: `1px solid ${value && !imgErr ? '#A8E63D40' : '#2A2A2A'}`,
+          background: 'rgba(255,255,255,0.05)', border: `1px solid ${previewUrl && !imgErr ? '#A8E63D40' : '#2A2A2A'}`,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           overflow: 'hidden', position: 'relative',
         }}>
-          {value && !imgErr ? (
+          {previewUrl && !imgErr ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={value} alt="preview"
+              src={previewUrl} alt="preview"
               style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               onError={() => setImgErr(true)}
             />
           ) : (
-            <span style={{ color: '#333', fontSize: 11, textAlign: 'center',
+            <span style={{ color: '#A0A0A0', fontSize: 11, textAlign: 'center',
                            lineHeight: 1.3, padding: '4px' }}>
-              {imgErr ? 'broken' : 'preview'}
+              {value && !previewUrl ? 'Invalid URL' : imgErr ? 'broken' : 'preview'}
             </span>
           )}
           {/* Clear button */}
