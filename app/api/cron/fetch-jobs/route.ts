@@ -412,7 +412,10 @@ async function fetchOneRapidQuery(query: string, key: string, datePosted: string
       };
     });
   } catch (err) {
-    console.error(`[RapidAPI] "${query}" error:`, err instanceof Error ? err.message : err);
+    console.error('[RapidAPI] search failed', {
+      query,
+      error: err instanceof Error ? err.message : err,
+    });
     return [];
   }
 }
