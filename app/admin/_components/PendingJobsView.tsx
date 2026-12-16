@@ -10,7 +10,8 @@ import { IS } from './shared';
    ═══════════════════════════════════════════════════════════════ */
 export interface PendingJob {
   id: string; title: string; company: string; location: string;
-  type: string; salary: string | null; description: string;
+  type: string; salary: string | null; description: string | null;
+  description_preview: string;
   apply_link: string; source: string; fetched_at: string;
   /** Registration deadline from the source (Unstop), YYYY-MM-DD or a timestamp. */
   deadline?: string | null;
@@ -378,7 +379,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
             </div>
 
             {/* Description preview */}
-            {job.description && (
+            {job.description_preview && (
               <p style={{
                 color: 'rgba(255,255,255,0.3)', fontSize: 12, lineHeight: 1.65,
                 display: '-webkit-box', WebkitLineClamp: 2,
@@ -388,7 +389,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
                 background: 'rgba(255,255,255,0.02)',
                 borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)',
               }}>
-                {job.description.replace(/<[^>]+>/g, '').slice(0, 220)}
+                {job.description_preview}
               </p>
             )}
 

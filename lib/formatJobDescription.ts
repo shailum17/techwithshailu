@@ -129,8 +129,7 @@ function cleanBullet(text: string): string {
  */
 export const MAX_RAW_DESCRIPTION_CHARS = 20_000;
 
-export function formatJobDescription(raw: string): string {
-  if (!raw || !raw.trim()) return '<p>No description available.</p>';
+function jobDescriptionLines(raw: string): string[] {
   if (raw.length > MAX_RAW_DESCRIPTION_CHARS) raw = raw.slice(0, MAX_RAW_DESCRIPTION_CHARS);
 
   // Parse untrusted HTML before extracting lines. Keep only layout markers,
@@ -146,14 +145,25 @@ export function formatJobDescription(raw: string): string {
     nonTextTags: ['script', 'style', 'textarea', 'option', 'xmp', 'noscript'],
   });
 
-  const lines = html
+  return html
     // Keep adjacent labels and table cells separated within a line.
     .replace(/<\/?(?:span|b|strong|i|em|td|th)>/g, ' ')
     .replace(/<li>/g, '\n• ')
     .split(/\n|<[^>]+>/)
     // Decode only after splitting so encoded markup stays plain text.
     .map(l => decodeEntities(l).replace(/\s+/g, ' ').trim())
-    .filter(l => l.length > 1 && l !== '•');
+    .filter(l => l.length > 0 && l !== '•');
+}
+
+/** Plain text for a React text node, never HTML. */
+export function jobDescriptionPreview(raw: string | null): string {
+  if (!raw) return '';
+  return jobDescriptionLines(raw).join(' ').slice(0, 220);
+}
+
+export function formatJobDescription(raw: string): string {
+  if (!raw || !raw.trim()) return '<p>No description available.</p>';
+  const lines = jobDescriptionLines(raw).filter(l => l.length > 1);
 
   // ── 6. Parse into sections ────────────────────────────────
   const sections: Section[] = [];
