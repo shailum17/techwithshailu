@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkAdminAuth } from '@/lib/adminAuth';
+import { jobDescriptionPreview } from '@/lib/formatJobDescription';
 
 export async function GET(req: NextRequest) {
   const authError = await checkAdminAuth(req);
@@ -22,7 +23,10 @@ export async function GET(req: NextRequest) {
       .order('fetched_at', { ascending: false });
 
     if (error) throw error;
-    return NextResponse.json(data ?? []);
+    return NextResponse.json((data ?? []).map(job => ({
+      ...job,
+      description_preview: jobDescriptionPreview(job.description),
+    })));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[GET /api/admin/jobs/pending]', msg);
