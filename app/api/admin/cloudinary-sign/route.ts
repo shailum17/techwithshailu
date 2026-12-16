@@ -9,7 +9,7 @@
  *
  * Env: NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
  *
- * Response: { cloudName, apiKey, timestamp, folder, signature }
+ * Response: { cloudName, apiKey, timestamp, folder, allowedFormats, signature }
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -38,12 +38,12 @@ export async function POST(req: NextRequest) {
 
   const timestamp = Math.floor(Date.now() / 1000);
 
-  // Cloudinary signature: SHA-1 of the alphabetically sorted params
+  // Cloudinary signature: SHA-256 of the alphabetically sorted params
   // ("key=value" joined by "&") followed directly by the API secret.
   // allowed_formats is signed too, so the signature can't be reused to
   // upload SVG (scriptable), HTML or other non-raster files (#69).
   const toSign    = `allowed_formats=${ALLOWED_FORMATS}&folder=${UPLOAD_FOLDER}&timestamp=${timestamp}`;
-  const signature = createHash('sha1').update(toSign + apiSecret).digest('hex');
+  const signature = createHash('sha256').update(toSign + apiSecret).digest('hex');
 
   return NextResponse.json({
     cloudName, apiKey, timestamp, folder: UPLOAD_FOLDER, allowedFormats: ALLOWED_FORMATS, signature,
