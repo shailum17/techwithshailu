@@ -177,7 +177,11 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 async function run(query = '', headers: Record<string, string> = { authorization: 'Bearer cron-secret' }) {
   const { GET } = await import('@/app/api/cron/fetch-jobs/route');
@@ -191,6 +195,17 @@ describe('GET /api/cron/fetch-jobs', () => {
   it('rejects requests without valid credentials', async () => {
     expect((await run('', {})).status).toBe(401);
     expect((await run('', { authorization: 'Bearer undefined' })).status).toBe(401);
+  });
+
+  it('logs RapidAPI search terms as data when the provider fails', async () => {
+    vi.stubEnv('RAPIDAPI_KEY', 'test-key');
+    vi.mocked(fetch).mockRejectedValue(new Error('Provider unavailable'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const query = 'developer %s';
+    const { status } = await run(`?source=rapidapi&q=${encodeURIComponent(query)}`, { 'x-admin-key': 'admin-secret' });
+
+    expect(status).toBe(200);
+    expect(log).toHaveBeenCalledWith('[RapidAPI] search failed', { query, error: 'Provider unavailable' });
   });
 
   it('dedupes in-batch and against pending_jobs, bulk-inserts once, and awaits Telegram', async () => {
