@@ -141,7 +141,9 @@ export async function POST(req: NextRequest) {
     tags = data.tags.split(',').map(t => t.trim()).filter(Boolean);
   }
 
-  const isPublished = data.published === true;
+  if (data.published !== undefined && typeof data.published !== 'boolean') {
+    return NextResponse.json({ error: 'published must be true or false' }, { status: 422 });
+  }
   const now = new Date().toISOString();
 
   // ── 6. Check if slug already exists ────────────────────────
@@ -156,6 +158,7 @@ export async function POST(req: NextRequest) {
   }
 
   const isUpdate = !!existing;
+  const isPublished = data.published ?? (isUpdate ? undefined : false);
 
   // ── 7. Upsert — try with optional cols, fall back without them ──
   // On re-upload, fields the front-matter leaves out are not sent, so
