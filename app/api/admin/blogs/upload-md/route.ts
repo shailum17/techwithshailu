@@ -5,7 +5,7 @@
  * a .md file. Parses frontmatter + Markdown body, converts to HTML, and
  * upserts into the `blogs` Supabase table (keyed on `slug`).
  *
- * Auth: x-admin-key header required.
+ * Auth: admin session or x-admin-key header.
  *
  * Returns:
  *   { slug, status: 'created' | 'updated', title, published }
@@ -16,6 +16,7 @@ import matter from 'gray-matter';
 import { marked } from 'marked';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkAdminAuth } from '@/lib/adminAuth';
+import { BodyTooLarge, readBoundedBody } from '@/lib/boundedBody';
 import { sanitizeBlogHtml } from '@/lib/sanitize';
 import { resolvePublishedAt } from '@/lib/blogPublish';
 import { isMissingColumnError, isSlug, safeHttpUrl } from '@/lib/validate';
@@ -56,8 +57,11 @@ export async function POST(req: NextRequest) {
   // ── 1. Parse multipart form ─────────────────────────────────
   let formData: FormData;
   try {
-    formData = await req.formData();
-  } catch {
+    // Allow bounded multipart framing in addition to the file itself.
+    const bytes = await readBoundedBody(req, MAX_MD_BYTES + 16 * 1024);
+    formData = await new Response(bytes, { headers: req.headers }).formData();
+  } catch (err) {
+    if (err instanceof BodyTooLarge) return NextResponse.json({ error: 'Upload too large' }, { status: 413 });
     return NextResponse.json({ error: 'Invalid form data' }, { status: 400 });
   }
 
