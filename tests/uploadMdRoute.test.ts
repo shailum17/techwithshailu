@@ -36,6 +36,14 @@ describe('POST /api/admin/blogs/upload-md', () => {
     expect(res.status).toBe(201);
   });
 
+  it('retains standalone images in uploaded Markdown', async () => {
+    db.queue({ data: null }, { data: { id: '1', slug: 'example', title: 'Example', published: false } });
+    const res = await upload(md('title: Example\nslug: example', '![Flow](https://example.org/flow.png)'));
+    expect(res.status).toBe(201);
+    const payload = db.of('upsert')[0].args[0] as Record<string, unknown>;
+    expect(payload.content).toContain('src="https://example.org/flow.png"');
+  });
+
   it('rejects files over the size limit with 413', async () => {
     const res = await upload(md('title: T\nslug: big', 'x'.repeat(600 * 1024)));
     expect(res.status).toBe(413);
@@ -94,7 +102,24 @@ describe('POST /api/admin/blogs/upload-md', () => {
     );
     await upload(md('title: N\nslug: new-post\nread_time: 5\ntags: a, b'));
     const payload = db.of('upsert')[0].args[0] as Record<string, unknown>;
-    expect(payload).toMatchObject({ excerpt: '', cover_url: '', author: 'Shailu', tags: ['a', 'b'], read_time: '5' });
+    expect(payload).toMatchObject({ published: false, published_at: null, excerpt: '', cover_url: '', author: 'Shailu', tags: ['a', 'b'], read_time: '5' });
+  });
+
+  it.each([true, false])('preserves publication state (%s) when the flag is omitted on update', async published => {
+    db.queue({ data: { id: '1', published_at: published ? '2026-01-01' : null } },
+      { data: { id: '1', slug: 'example', title: 'Example', published } });
+    const res = await upload(md('title: Example\nslug: example'));
+    expect(res.status).toBe(200);
+    const payload = db.of('upsert')[0].args[0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('published');
+    expect(payload).not.toHaveProperty('published_at');
+  });
+
+  it('distinguishes an explicit unpublish from malformed YAML flags', async () => {
+    expect((await upload(md('title: T\nslug: ok\npublished: "false"'))).status).toBe(422);
+    db.queue({ data: { id: '1', published_at: '2026-01-01' } }, { data: { id: '1', published: false } });
+    expect((await upload(md('title: T\nslug: ok\npublished: false'))).status).toBe(200);
+    expect(db.of('upsert')[0].args[0]).toMatchObject({ published: false, published_at: '2026-01-01' });
   });
 
   it('rejects non-text optional fields', async () => {

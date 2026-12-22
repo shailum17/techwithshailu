@@ -28,6 +28,21 @@ describe('GET /api/admin/debug-fetch', () => {
     expect(res.status).toBe(504);
   });
 
+  it('cancels a stalled body even when the headers arrive immediately', async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ cancel })));
+    const pending = call('?source=unstop');
+    await vi.advanceTimersByTimeAsync(8000);
+    expect((await pending).status).toBe(504);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('rejects oversized provider responses before processing them', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', { headers: { 'content-length': '5000000' } }));
+    expect((await call('?source=unstop')).status).toBe(502);
+  });
+
   it('caps the query sent upstream at 200 characters', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { data: [] } }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

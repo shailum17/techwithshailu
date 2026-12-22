@@ -9,8 +9,8 @@ import { Card, Flash, IS, Thumb, Tool } from './shared';
 /* ═══════════════════════════════════════════════════════════════
    JOBS VIEW — create + list live jobs
    ═══════════════════════════════════════════════════════════════ */
-export function ToolsView({ tools, loading, onRefresh }: {
-  tools: Tool[]; loading: boolean; onRefresh: () => void;
+export function ToolsView({ tools, loading, onRefresh, total }: {
+  tools: Tool[]; total: number; loading: boolean; onRefresh: () => void;
 }) {
   const [form, setForm] = useState({
     name:'',description:'',category:'Coding',url:'',icon_url:'',is_free:true,is_featured:false,
@@ -23,8 +23,12 @@ export function ToolsView({ tools, loading, onRefresh }: {
     setTimeout(() => setMsg(''), 5000);
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (e.currentTarget.querySelector('[data-uploading]')) {
+      setMsg('Wait for the image upload to finish.');
+      return;
+    }
     const res = await fetch('/api/tools', { method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify(form) });
@@ -52,7 +56,7 @@ export function ToolsView({ tools, loading, onRefresh }: {
         <p className="font-poppins font-bold text-white" style={{ fontSize:15,marginBottom:18 }}>Add New AI Tool</p>
         <Flash msg={msg}/>
         <form onSubmit={submit} style={{ display:'flex',flexDirection:'column',gap:10 }}>
-          <ImageUpload value={form.icon_url} onChange={url=>setForm({...form,icon_url:url})}
+          <ImageUpload value={form.icon_url} onChange={url=>setForm(prev => ({ ...prev, icon_url: url }))}
             label="Tool Icon" hint="optional" size={50}/>
           {([{k:'name',l:'Tool Name',r:true},{k:'url',l:'Tool URL',r:true}] as {k:string;l:string;r?:boolean}[]).map(({k,l,r})=>(
             <input key={k} type="text" placeholder={l} required={r}
@@ -84,7 +88,7 @@ export function ToolsView({ tools, loading, onRefresh }: {
       <div>
         <p className="font-poppins font-bold text-white" style={{ fontSize:15,marginBottom:16 }}>
           All Tools&nbsp;
-          <span style={{ color:'rgba(255,255,255,0.3)',fontWeight:500 }}>({tools.length})</span>
+          <span style={{ color:'rgba(255,255,255,0.3)',fontWeight:500 }}>({total})</span>
         </p>
         <div style={{ display:'flex',flexDirection:'column',gap:8,maxHeight:700,overflowY:'auto' }}
              className="hide-scrollbar">

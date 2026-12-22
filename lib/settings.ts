@@ -11,20 +11,16 @@ const AUTO_FETCH_KEY = 'auto_fetch';
 
 /**
  * Whether the scheduled (cron) job fetch should run.
- * Fails open (true) if the setting or table is missing, so a database that
- * hasn't had the migration applied keeps today's behaviour.
+ * A new installation has no setting yet. Never reinterpret a failed
+ * read or corrupt setting as permission to use provider quota.
  */
 export async function getAutoFetchEnabled(): Promise<boolean> {
   const { data, error } = await supabaseAdmin
-    .from('app_settings')
-    .select('value')
-    .eq('key', AUTO_FETCH_KEY)
-    .maybeSingle();
-  if (error) {
-    console.warn('[settings] could not read auto_fetch, assuming enabled:', error.message);
-    return true;
-  }
-  return (data?.value as { enabled?: unknown } | undefined)?.enabled !== false;
+    .from('app_settings').select('value').eq('key', AUTO_FETCH_KEY).maybeSingle();
+  if (error) throw new Error('Could not read automation settings');
+  if (!data) return true;
+  if (typeof data.value?.enabled !== 'boolean') throw new Error('Invalid automation settings');
+  return data.value.enabled;
 }
 
 export async function setAutoFetchEnabled(enabled: boolean): Promise<void> {

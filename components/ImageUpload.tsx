@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import { safeHttpUrl } from '@/lib/validate';
 
 interface Props {
@@ -24,9 +24,9 @@ interface SignedParams {
  * Signed upload: ask our admin-only API for a short-lived signature, then
  * upload straight to Cloudinary. No unsigned preset is exposed to the browser.
  */
-async function uploadToCloudinary(file: File): Promise<string> {
+async function uploadToCloudinary(file: File, signal: AbortSignal): Promise<string> {
   // Authenticated by the admin session cookie
-  const signRes = await fetch('/api/admin/cloudinary-sign', { method: 'POST' });
+  const signRes = await fetch('/api/admin/cloudinary-sign', { method: 'POST', signal });
   if (!signRes.ok) {
     const body = await signRes.json().catch(() => ({}));
     throw new Error(body.error ?? 'Could not authorise upload');
@@ -44,6 +44,7 @@ async function uploadToCloudinary(file: File): Promise<string> {
   const res = await fetch(`https://api.cloudinary.com/v1_1/${p.cloudName}/image/upload`, {
     method: 'POST',
     body: fd,
+    signal,
   });
   if (!res.ok) throw new Error('Upload failed');
   const data = await res.json();
@@ -60,23 +61,38 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
   const [imgErr, setImgErr]   = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Keep the original text editable, but preview only a parsed HTTP(S) URL.
+  const currentUpload = useRef<AbortController | null>(null);
+  useEffect(() => () => currentUpload.current?.abort(), []);
+  function cancelUpload() {
+    currentUpload.current?.abort();
+    currentUpload.current = null;
+    setUploading(false);
+  }
+
   const previewUrl = safeHttpUrl(value);
 
   const handleFile = useCallback(async (file: File) => {
+    cancelUpload();
     if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
       setError('Only JPG, PNG, WebP, GIF or AVIF images are allowed.'); return;
     }
     if (file.size > 5 * 1024 * 1024)    { setError('Max file size is 5 MB.'); return; }
     setError('');
+    const controller = new AbortController();
+    currentUpload.current = controller;
     setUploading(true);
     try {
-      const url = await uploadToCloudinary(file);
+      const url = await uploadToCloudinary(file, controller.signal);
+      if (controller.signal.aborted) return;
       onChange(url);
       setImgErr(false);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Upload failed');
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Upload failed');
     } finally {
-      setUploading(false);
+      if (currentUpload.current === controller) {
+        currentUpload.current = null;
+        setUploading(false);
+      }
     }
   }, [onChange]);
 
@@ -93,7 +109,7 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div data-uploading={uploading || undefined} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {/* Label row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
@@ -104,7 +120,7 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
         <div style={{ display: 'flex', gap: 4, background: '#080808', borderRadius: 8,
                       border: '1px solid rgba(255,255,255,0.08)', padding: 3 }}>
           {(['file','url'] as const).map(m => (
-            <button key={m} type="button" onClick={() => { setMode(m); setError(''); }}
+            <button key={m} type="button" onClick={() => { if (m !== mode) cancelUpload(); setMode(m); setError(''); }}
               style={{
                 background: mode === m ? 'rgba(255,255,255,0.05)' : 'none',
                 border: mode === m ? '1px solid rgba(255,255,255,0.08)' : '1px solid transparent',
@@ -197,7 +213,7 @@ export default function ImageUpload({ value, onChange, label = 'Image', hint, si
           {value && (
             <button
               type="button"
-              onClick={() => { onChange(''); setImgErr(false); }}
+              onClick={() => { cancelUpload(); onChange(''); setImgErr(false); }}
               style={{
                 position: 'absolute', top: 2, right: 2,
                 background: 'rgba(0,0,0,0.7)', border: 'none', borderRadius: '50%',

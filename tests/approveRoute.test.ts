@@ -2,25 +2,17 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const rpc = vi.fn();
-const legacy = { inserted: [] as unknown[], updated: [] as unknown[] };
+let lookupFailed = false;
 const pending: { row: { deadline: string | null } | null } = { row: { deadline: null } };
 
 vi.mock('@/lib/supabase', () => ({
   supabaseAdmin: {
     rpc: (fn: string, args: unknown) =>
       fn === 'rate_limit_hit' ? Promise.resolve({ data: null, error: { message: 'no db' } }) : rpc(fn, args),
-    from: (t: string) => ({
+    from: () => ({
       select: () => ({ eq: () => ({
-        eq: () => ({
-          single: async () => ({ data: { id: 'x', title: 'P', company: 'C', source: 'unstop' }, error: null }),
-        }),
-        // deadline lookup before approving (#26)
-        maybeSingle: async () => ({ data: pending.row, error: null }),
+        maybeSingle: async () => ({ data: pending.row, error: lookupFailed ? { code: '57014' } : null }),
       }) }),
-      insert: async (row: unknown) => { legacy.inserted.push({ t, row }); return { error: null }; },
-      update: (patch: unknown) => ({
-        eq: async (_c: string, id: string) => { legacy.updated.push({ t, id, patch }); return { error: null }; },
-      }),
     }),
   },
 }));
@@ -37,8 +29,7 @@ const call = (body: unknown) => POST(new NextRequest('http://localhost/api/admin
 beforeEach(() => {
   process.env.ADMIN_SECRET = 'admin-secret';
   rpc.mockReset();
-  legacy.inserted.length = 0;
-  legacy.updated.length = 0;
+  lookupFailed = false;
   pending.row = { deadline: null };
 });
 
@@ -58,16 +49,31 @@ describe('POST /api/admin/jobs/approve', () => {
     expect((await call({ jobId: ID })).status).toBe(404);
   });
 
-  it('falls back to the two-step path when the function is not deployed', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
-    const res = await call({ jobId: ID, overrides: { title: 'Edited' } });
-    expect(res.status).toBe(200);
-    expect(legacy.inserted).toHaveLength(1);
-    // pending row is kept and marked approved, not deleted (#2)
-    expect(legacy.updated).toEqual([{ t: 'pending_jobs', id: ID, patch: { status: 'approved' } }]);
+  it('stops when deadline verification fails', async () => {
+    lookupFailed = true;
+    expect((await call({ jobId: ID })).status).toBe(503);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([['PGRST202', 503], ['42883', 503], ['P4001', 400], ['P4002', 409]] as const)(
+    'returns a safe response for %s without a second write', async (code, status) => {
+      rpc.mockResolvedValue({ data: null, error: { code } });
+      expect((await call({ jobId: ID })).status).toBe(status);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('passes through an intentional salary clear', async () => {
+    rpc.mockResolvedValue({ data: ID, error: null });
+    expect((await call({ jobId: ID, overrides: { salary: null } })).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith('approve_pending_job', { p_id: ID, p_overrides: { salary: null } });
   });
 
   it.each([
+    [null, 'jobId'],
+    [[], 'jobId'],
+    [{ jobId: ID, overrides: [] }, 'overrides'],
+    [{ jobId: ID, overrides: { apply_link: '' } }, 'apply_link'],
     [{ jobId: 'not-a-uuid' }, 'jobId'],
     [{ jobId: ID, overrides: { apply_link: 'javascript:alert(1)' } }, 'apply_link'],
     [{ jobId: ID, overrides: { tags: 'a,b' } }, 'tags'],

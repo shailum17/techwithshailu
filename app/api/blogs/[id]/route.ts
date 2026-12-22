@@ -31,12 +31,13 @@ export async function GET(req: NextRequest, { params }: Params) {
       .select('*')
       .eq('id', id)
       .eq('published', true)
-      .single();
-    if (error || !data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json(data);
   } catch (err) {
     console.error('[GET /api/blogs/:id]', err);
-    return NextResponse.json({ error: 'Server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
   }
 }
 

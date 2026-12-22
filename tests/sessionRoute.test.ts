@@ -33,6 +33,12 @@ beforeEach(() => {
 });
 
 describe('/api/admin/session', () => {
+  it('rejects an oversized login before checking the key', async () => {
+    const result = await POST(req('POST', { body: { key: 'x'.repeat(4096) } }));
+    expect(result.status).toBe(413);
+    expect(db.calls).toHaveLength(0);
+  });
+
   it('login issues a token for the current epoch', async () => {
     db.queue(epochRow(5));
     const res = await POST(req('POST', { body: { key: SECRET } }));

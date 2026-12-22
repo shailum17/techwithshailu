@@ -66,11 +66,6 @@ const BLOG_OPTIONS: sanitizeHtml.IOptions = {
       };
     },
   },
-  // Drop empty tags that sanitize-html leaves behind
-  exclusiveFilter: frame =>
-    ['p', 'span', 'div'].includes(frame.tag) &&
-    !frame.text.trim() &&
-    Object.keys(frame.attribs).length === 0,
 };
 
 // ── Job description preset (more restrictive) ────────────────────────────────

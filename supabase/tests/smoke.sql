@@ -45,7 +45,8 @@ begin
         raise exception 'Private grant on % for %', private_table, test_role;
       end if;
     end loop;
-    if has_function_privilege(current_user,'public.bump_session_epoch()', 'execute')
+    if has_function_privilege(current_user,'public.approve_pending_job(uuid,jsonb)', 'execute')
+      or has_function_privilege(current_user,'public.bump_session_epoch()', 'execute')
       or has_function_privilege(current_user,'public.vote_tool(uuid,int,text)', 'execute') then
       raise exception 'Private function exposed to %', test_role;
     end if;
@@ -76,6 +77,40 @@ begin
 end $$;
 
 set local role service_role;
+do $$
+declare
+  pending uuid;
+  published uuid;
+  today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  insert into public.pending_jobs (title, company, salary, apply_link, deadline)
+    values ('Review', 'Demo', 'Old salary', 'https://example.org/apply', today - 1)
+    returning id into pending;
+  begin
+    perform public.approve_pending_job(pending);
+    raise exception 'Expired job was accepted';
+  exception when sqlstate 'P4002' then null;
+  end;
+  begin
+    perform public.approve_pending_job(pending, jsonb_build_object('apply_link', null, 'deadline', today));
+    raise exception 'Cleared URL was restored';
+  exception when sqlstate 'P4001' then null;
+  end;
+  if not exists (select from public.pending_jobs where id = pending and status = 'pending') then
+    raise exception 'Rejected approval changed the queue';
+  end if;
+  published := public.approve_pending_job(pending, jsonb_build_object('salary', null, 'deadline', today));
+  if not exists (select from public.jobs where id = published and salary is null and
+                 deadline = today and apply_link = 'https://example.org/apply') then
+    raise exception 'Wrong published values';
+  end if;
+  begin
+    perform public.approve_pending_job(pending);
+    raise exception 'Duplicate approval succeeded';
+  exception when no_data_found then null;
+  end;
+end $$;
+
 do $$
 declare
   tool uuid := '11111111-1111-4111-8111-111111111111';

@@ -12,20 +12,24 @@ vi.mock('@/lib/supabase', async () => {
 beforeEach(() => fakeDb.reset());
 
 async function pendingJobs(descriptions: (string | null)[]) {
-  fakeDb.queue({ data: descriptions.map(description => ({ description })) });
+  fakeDb.queue({ count: descriptions.length, data: descriptions.map(description => ({ description })) });
   const response = await GET(new NextRequest('http://localhost/api/admin/jobs/pending'));
   expect(response.status).toBe(200);
-  return response.json();
+  return (await response.json()).rows;
 }
 
-it('returns a plain text preview and keeps the original description for the editor', async () => {
+it('returns just the preview in the list and loads the original separately for editing', async () => {
   const description = '<p title="a > b">Build tools &amp; apps.</p>' +
     '<script>Hidden code</script ><style>Hidden styles</style>' +
     '<ul><li>React</li><li>TypeScript</li></ul>';
   expect(await pendingJobs([description])).toEqual([{
-    description,
     description_preview: 'Build tools & apps. • React • TypeScript',
   }]);
+  const id = '11111111-2222-4333-8444-555555555555';
+  fakeDb.queue({ data: { id, description } });
+  const res = await GET(new NextRequest('http://localhost/api/admin/jobs/pending?id=' + id));
+  expect(await res.json()).toEqual({ id, description });
+  expect(fakeDb.of('eq').at(-1)?.args).toEqual(['status', 'pending']);
 });
 
 it('limits previews after parsing and omits missing or hidden content', async () => {

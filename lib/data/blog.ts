@@ -103,7 +103,7 @@ export const getPublishedPost = cache(async (slug: string): Promise<BlogPostRow 
     .maybeSingle();
   if (error) {
     console.error('[blog post]', error.message);
-    return null;
+    throw new Error('Could not load the blog post');
   }
   return (data as BlogPostRow | null) ?? null;
 });

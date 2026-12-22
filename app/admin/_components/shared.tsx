@@ -8,18 +8,15 @@ export type View = 'dashboard' | 'jobs' | 'pending' | 'automation' | 'tools' | '
 
 export interface Job {
   id: string; title: string; company: string; location: string;
-  type: string; salary: string; deadline: string;
-  is_featured: boolean; status?: string; logo_url?: string; banner_url?: string;
+  is_featured: boolean; status?: string; logo_url?: string;
 }
 export interface Tool {
-  id: string; name: string; category: string; url: string;
+  id: string; name: string; category: string;
   is_free: boolean; is_featured: boolean; icon_url?: string;
 }
-export interface AdminBlogPost {
-  id: string; slug: string; title: string; excerpt: string;
-  category: string; content: string; published: boolean;
-  published_at: string | null; read_time: string;
-  cover_url?: string; tags?: string[];
+export interface BlogSummary {
+  id: string; slug: string; title: string; category: string;
+  published: boolean; published_at: string | null; read_time: string;
 }
 
 /* ── shared input style — matches site inputs ───────────────── */

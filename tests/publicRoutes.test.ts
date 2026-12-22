@@ -35,6 +35,13 @@ describe('public list routes on database failure', () => {
     expect(res.status).toBe(503);
   });
 
+  it('requests only an exact subscriber count and returns no rows', async () => {
+    db.queue({ count: 1234, data: [{ email: 'sample@example.org' }] });
+    const res = await users(get('/api/users', { 'x-admin-key': 'admin-secret' }));
+    expect(await res.json()).toEqual({ count: 1234 });
+    expect(db.of('select')[0].args).toEqual(['id', { count: 'exact', head: true }]);
+  });
+
   it('admin GET /api/users returns 503 on failure', async () => {
     db.queue({ data: null, error: { message: 'connection refused' } });
     const res = await users(get('/api/users', { 'x-admin-key': 'admin-secret' }));

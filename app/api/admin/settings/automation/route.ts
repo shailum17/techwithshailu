@@ -21,7 +21,11 @@ function deployedSchedule(): string | null {
 export async function GET(req: NextRequest) {
   const authError = await checkAdminAuth(req);
   if (authError) return authError;
-  return NextResponse.json({ enabled: await getAutoFetchEnabled(), schedule: deployedSchedule() });
+  try {
+    return NextResponse.json({ enabled: await getAutoFetchEnabled(), schedule: deployedSchedule() });
+  } catch {
+    return NextResponse.json({ error: 'Automation settings unavailable' }, { status: 503 });
+  }
 }
 
 export async function PUT(req: NextRequest) {

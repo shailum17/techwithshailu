@@ -3,7 +3,7 @@
 /* Admin panel shell: auth, navigation and view switching.
    Each view lives in ./_components/. */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { logoutAdmin, type LogoutResult } from '@/lib/logout';
 import { AutomationView } from './_components/AutomationView';
 import { BlogView } from './_components/BlogView';
@@ -14,7 +14,7 @@ import { LoginScreen } from './_components/LoginScreen';
 import { AnalyticsView, PlaceholderView, ReportsView, RoadmapsView, SecurityView, SettingsView, UsersView } from './_components/MiscViews';
 import { PendingJobsView } from './_components/PendingJobsView';
 import { ToolsView } from './_components/ToolsView';
-import { AdminBlogPost, Job, Tool, View } from './_components/shared';
+import type { BlogSummary, Job, Tool, View } from './_components/shared';
 
 /* ═══════════════════════════════════════════════════════════════
    MAIN PAGE — left sidebar + content area
@@ -44,7 +44,7 @@ const NAV_GROUPS = [
   { section: 'USERS', tabs: [
     { id: 'users',   label: 'Users',   badge: 0,
       icon: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> },
-    { id: 'reports', label: 'Reports', badge: 3,
+    { id: 'reports', label: 'Reports',
       icon: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> },
   ]},
   { section: 'SYSTEM', tabs: [
@@ -60,6 +60,7 @@ const NAV_GROUPS = [
 export default function AdminPage() {
   // null = still checking for an existing session cookie
   const [authed,   setAuthed]   = useState<boolean | null>(null);
+  const expireSession = useCallback(() => setAuthed(false), []);
   const [outcome, setOutcome] = useState<LogoutResult | 'pending' | null>(null);
 
   useEffect(() => {
@@ -119,62 +120,25 @@ export default function AdminPage() {
       )}
     </LoginScreen>
   );
-  return <AdminPanel logout={logout} onExpired={() => setAuthed(false)} />;
+  return <AdminPanel logout={logout} onExpired={expireSession} />;
 }
 
 function AdminPanel({ logout, onExpired }: { logout: () => void; onExpired: () => void }) {
   const [view,     setView]     = useState<View>('dashboard');
-  const [jobs,     setJobs]     = useState<Job[]>([]);
-  const [tools,    setTools]    = useState<Tool[]>([]);
-  const [blogs,    setBlogs]    = useState<AdminBlogPost[]>([]);
-  const [loading,  setLoading]  = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-
-  const [loadError, setLoadError] = useState('');
-
-  /**
-   * Loads jobs, tools and posts. A 401 (session expired or revoked) returns
-   * to the login screen; any other failure shows a banner and keeps the
-   * lists already on screen instead of silently replacing them with [].
-   */
-  async function fetchData() {
-    setLoading(true);
-    try {
-      // Admin endpoints return drafts / non-live rows that the public API hides
-      const responses = await Promise.all([
-        fetch('/api/admin/jobs'), fetch('/api/admin/tools'), fetch('/api/admin/blogs'),
-      ]);
-      if (responses.some(r => r.status === 401)) { onExpired(); return; }
-
-      const [jr, tr, br] = responses;
-      const failed: string[] = [];
-      const read = async (r: Response, name: string, set: (rows: never[]) => void) => {
-        const d = r.ok ? await r.json().catch(() => null) : null;
-        if (Array.isArray(d)) set(d as never[]);
-        else failed.push(`${name} (${r.status})`);
-      };
-      await read(jr, 'jobs', setJobs);
-      await read(tr, 'tools', setTools);
-      await read(br, 'posts', setBlogs);
-      setLoadError(failed.length ? `Could not load ${failed.join(', ')}. Showing the last loaded data.` : '');
-    } catch {
-      setLoadError('Could not reach the server. Showing the last loaded data.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function fetchPendingCount() {
-    try {
-      const res = await fetch('/api/admin/jobs/pending');
-      if (res.ok) { const d = await res.json(); setPendingCount(d.length); }
-    } catch { /* silent */ }
-  }
-
   useEffect(() => {
-    fetchData();
-    fetchPendingCount();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (view !== 'dashboard') return;
+    const controller = new AbortController();
+    fetch('/api/admin/jobs/pending?count=1', { signal: controller.signal })
+      .then(async res => {
+        if (res.status === 401) { onExpired(); return; }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!controller.signal.aborted && Number.isSafeInteger(data.total)) setPendingCount(data.total);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [view, onExpired]);
 
   const titles: Record<View, string> = {
     dashboard:'Dashboard', analytics:'Analytics', jobs:'Jobs',
@@ -195,12 +159,12 @@ function AdminPanel({ logout, onExpired }: { logout: () => void; onExpired: () =
 
   function renderView() {
     if (view === 'dashboard') return <DashboardView pendingCount={pendingCount} onGoToPending={() => setView('pending')} />;
-    if (view === 'jobs')      return <JobsView  jobs={jobs}  loading={loading} onRefresh={fetchData} />;
+    if (view === 'jobs' || view === 'tools' || view === 'blog') {
+      return <ContentList key={view} view={view} onExpired={onExpired} />;
+    }
     if (view === 'pending')    return <PendingJobsView onBadgeUpdate={setPendingCount} />;
     if (view === 'automation') return <AutomationView />;
-    if (view === 'tools')     return <ToolsView tools={tools} loading={loading} onRefresh={fetchData} />;
     if (view === 'database')  return <DatabaseView />;
-    if (view === 'blog')      return <BlogView blogs={blogs} loading={loading} onRefresh={fetchData} />;
     if (view === 'analytics') return <AnalyticsView />;
     if (view === 'roadmaps')  return <RoadmapsView />;
     if (view === 'users')     return <UsersView />;
@@ -398,19 +362,72 @@ function AdminPanel({ logout, onExpired }: { logout: () => void; onExpired: () =
               {subtitles[view]}
             </p>
           )}
-          {loadError && (
-            <div role="alert" style={{
-              marginBottom: 16, padding: '10px 14px', borderRadius: 10, fontSize: 13,
-              background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.3)', color: '#f87171',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-            }}>
-              <span>{loadError}</span>
-              <button onClick={fetchData} style={{ color: '#f87171', textDecoration: 'underline', fontSize: 12 }}>Retry</button>
-            </div>
-          )}
           {renderView()}
         </main>
       </div>
     </div>
+  );
+}
+
+// Keyed by tab so navigation cancels stale reads and releases the previous list.
+function ContentList({ view, onExpired }: { view: 'jobs' | 'tools' | 'blog'; onExpired: () => void }) {
+  const [offsets, setOffsets] = useState([0]);
+  const [reload, setReload] = useState(0);
+  const [page, setPage] = useState<{ rows: unknown[]; total: number; published?: number; offset: number }>({
+    rows: [], total: 0, offset: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const offset = offsets[offsets.length - 1];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      setFailed(false);
+      try {
+        const route = view === 'blog' ? 'blogs' : view;
+        const res = await fetch('/api/admin/' + route + '?offset=' + offset, { signal: controller.signal });
+        if (res.status === 401) { onExpired(); return; }
+        if (!res.ok) throw new Error('List unavailable');
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data.rows) || !Number.isSafeInteger(data.total)) throw new Error('Invalid page');
+        if (!data.rows.length && offset > 0) {
+          setOffsets(previous => previous.slice(0, -1));
+          return;
+        }
+        setPage({ ...data, offset });
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [view, offset, reload, onExpired]);
+
+  const refresh = () => setReload(n => n + 1);
+  const end = page.offset + page.rows.length;
+  const props = { loading, onRefresh: refresh, total: page.total };
+  return (
+    <>
+      {failed && <p role="alert" className="mb-4 text-red-300">
+        Could not load the requested records. <button onClick={refresh} className="underline">Retry</button>
+      </p>}
+      {(offset > 0 || end < page.total) && (
+        <nav aria-label="Records" className="mb-4 flex gap-4 text-sm text-white/80">
+          <button className="text-lime disabled:opacity-40" disabled={loading || !offset}
+            onClick={() => setOffsets(list => list.slice(0, -1))}>Previous</button>
+          <span>{page.offset + 1}–{end} of {page.total}</span>
+          <button className="text-lime disabled:opacity-40" disabled={loading || failed || end >= page.total}
+            onClick={() => setOffsets(list => [...list, end])}>Next</button>
+        </nav>
+      )}
+      {view === 'jobs' && <JobsView jobs={page.rows as Job[]} {...props} />}
+      {view === 'tools' && <ToolsView tools={page.rows as Tool[]} {...props} />}
+      {view === 'blog' && <BlogView blogs={page.rows as BlogSummary[]} published={page.published ?? 0} {...props} />}
+    </>
   );
 }

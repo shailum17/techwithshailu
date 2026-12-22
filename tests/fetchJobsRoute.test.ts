@@ -9,6 +9,8 @@ import { dedupeKey } from '@/lib/jobPipeline';
 
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
+let failWrites = false;
+let settingsError = false;
 const calls: { table: string; op: string; arg?: unknown }[] = [];
 /** Simulate the database before / after migrations/20261126000100_job_dedupe_key.sql */
 const mode: { migrated: boolean; failLookup: boolean; raceRow: Row | null } = { migrated: true, failLookup: false, raceRow: null };
@@ -64,7 +66,7 @@ function table(name: string) {
         },
         eq(col: string, val: unknown) {
           return {
-            maybeSingle: () => Promise.resolve({ data: db[name].find(r => r[col] === val) ?? null, error: null }),
+            maybeSingle: () => Promise.resolve({ data: db[name].find(r => r[col] === val) ?? null, error: settingsError ? { code: '57014' } : null }),
           };
         },
       };
@@ -102,6 +104,7 @@ function table(name: string) {
       return {
         select: () => {
           calls.push({ table: name, op: 'upsert', arg: rows.length });
+          if (failWrites) return Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } });
           if (!mode.migrated) return Promise.resolve({ data: null, error: missingColumn });
           expect(opts).toMatchObject({ onConflict: 'dedupe_key', ignoreDuplicates: true });
           // Another run committed this row after our lookup but before our insert
@@ -147,6 +150,8 @@ const telegramCalls: string[] = [];
 beforeEach(() => {
   for (const k of Object.keys(db)) delete db[k];
   calls.length = 0;
+  failWrites = false;
+  settingsError = false;
   mode.migrated = true;
   mode.failLookup = false;
   mode.raceRow = null;
@@ -184,14 +189,47 @@ afterEach(() => {
 });
 
 async function run(query = '', headers: Record<string, string> = { authorization: 'Bearer cron-secret' }) {
-  const { GET } = await import('@/app/api/cron/fetch-jobs/route');
-  const res = await GET(new NextRequest(`http://localhost/api/cron/fetch-jobs${query}`, {
+  const { GET, POST } = await import('@/app/api/cron/fetch-jobs/route');
+  const handler = headers['x-admin-key'] ? POST : GET;
+  const res = await handler(new NextRequest(`http://localhost/api/cron/fetch-jobs${query}`, {
+    method: handler === GET ? 'GET' : 'POST',
     headers: { 'x-forwarded-for': `198.51.100.${Math.floor(Math.random() * 250)}`, ...headers },
   }));
   return { status: res.status, body: await res.json() };
 }
 
 describe('GET /api/cron/fetch-jobs', () => {
+  it('requires the scheduler secret on GET and an exact origin for session POST', async () => {
+    const { GET, POST } = await import('@/app/api/cron/fetch-jobs/route');
+    const url = 'https://example.org/api/cron/fetch-jobs';
+    expect((await GET(new NextRequest(url, { headers: { 'x-admin-key': 'admin-secret' } }))).status).toBe(401);
+    for (const origin of ['', 'https://other.example.org', 'http://example.org']) {
+      const res = await POST(new NextRequest(url, { method: 'POST', headers: { origin } }));
+      expect(res.status).toBe(403);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    const { createSessionToken, ADMIN_SESSION_COOKIE } = await import('@/lib/adminSession');
+    db.app_settings = [{ key: 'admin_session', value: { epoch: 0 } }];
+    const cookie = ADMIN_SESSION_COOKIE + '=' + createSessionToken('admin-secret');
+    const res = await POST(new NextRequest(url, { method: 'POST',
+      headers: { origin: 'https://example.org', host: 'example.org', cookie } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).trigger).toBe('manual');
+  });
+
+  it('accepts the browser origin when Next uses an internal URL', async () => {
+    const { POST } = await import('@/app/api/cron/fetch-jobs/route');
+    const { createSessionToken, ADMIN_SESSION_COOKIE } = await import('@/lib/adminSession');
+    db.app_settings = [{ key: 'admin_session', value: { epoch: 0 } }];
+    const cookie = ADMIN_SESSION_COOKIE + '=' + createSessionToken('admin-secret');
+    const post = (origin: string) => POST(new NextRequest('http://localhost:3000/api/cron/fetch-jobs', {
+      method: 'POST',
+      headers: { origin, cookie, host: 'localhost:3000', 'x-forwarded-host': 'admin.example.org', 'x-forwarded-proto': 'https' },
+    }));
+    expect((await post('http://admin.example.org')).status).toBe(403);
+    expect((await post('https://admin.example.org')).status).toBe(200);
+  });
+
   it('rejects requests without valid credentials', async () => {
     expect((await run('', {})).status).toBe(401);
     expect((await run('', { authorization: 'Bearer undefined' })).status).toBe(401);
@@ -204,8 +242,52 @@ describe('GET /api/cron/fetch-jobs', () => {
     const query = 'developer %s';
     const { status } = await run(`?source=rapidapi&q=${encodeURIComponent(query)}`, { 'x-admin-key': 'admin-secret' });
 
-    expect(status).toBe(200);
+    expect(status).toBe(502);
     expect(log).toHaveBeenCalledWith('[RapidAPI] search failed', { query, error: 'Provider unavailable' });
+  });
+
+  it('distinguishes a provider outage from a successful empty search', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ data: { data: [] } }));
+    expect(await run()).toMatchObject({ status: 502, body: { success: false } });
+    expect(await run()).toMatchObject({ status: 200, body: { success: true, fetched: 0 } });
+    expect(db.automation_logs.map(row => row.status)).toEqual(['error', 'success']);
+  });
+
+  it('retains usable results and identifies partial provider failure', async () => {
+    vi.stubEnv('ADZUNA_APP_ID', 'test');
+    vi.stubEnv('ADZUNA_APP_KEY', 'test');
+    expect(await run()).toMatchObject({ status: 207, body: { status: 'partial', success: false, added_to_pending: 3 } });
+    expect(db.automation_logs[0].status).toBe('partial');
+  });
+
+  it('reports failure when every insert fails', async () => {
+    failWrites = true;
+    expect(await run()).toMatchObject({ status: 503, body: { success: false, added_to_pending: 0 } });
+    expect(db.automation_logs[0].status).toBe('error');
+    expect(telegramCalls).toHaveLength(0);
+  });
+
+  it('does not run on unreadable or malformed settings', async () => {
+    settingsError = true;
+    expect((await run()).status).toBe(503);
+    settingsError = false;
+    db.app_settings = [{ key: 'auto_fetch', value: {} }];
+    expect((await run()).status).toBe(503);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(db.automation_logs[0].status).toBe('error');
+  });
+
+  it('distinguishes Any from the Adzuna default and a specific age', async () => {
+    vi.stubEnv('ADZUNA_APP_ID', 'test');
+    vi.stubEnv('ADZUNA_APP_KEY', 'test');
+    const ages: (string | null)[] = [];
+    vi.mocked(fetch).mockImplementation(async url => {
+      ages.push(new URL(String(url)).searchParams.get('max_days_old'));
+      return Response.json({ results: [] });
+    });
+    for (const suffix of ['', '&max_days=all', '&max_days=14']) await run('?source=adzuna' + suffix);
+    expect(ages).toEqual(['30', null, '14']);
   });
 
   it('dedupes in-batch and against pending_jobs, bulk-inserts once, and awaits Telegram', async () => {

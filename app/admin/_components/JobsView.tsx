@@ -9,8 +9,8 @@ import { Card, Flash, IS, Job, Thumb, statusBadge } from './shared';
 /* ═══════════════════════════════════════════════════════════════
    JOBS VIEW
    ═══════════════════════════════════════════════════════════════ */
-export function JobsView({ jobs, loading, onRefresh }: {
-  jobs: Job[]; loading: boolean; onRefresh: () => void;
+export function JobsView({ jobs, loading, onRefresh, total }: {
+  jobs: Job[]; total: number; loading: boolean; onRefresh: () => void;
 }) {
   const [form, setForm] = useState({
     title:'', company:'', location:'', type:'Internship',
@@ -25,8 +25,12 @@ export function JobsView({ jobs, loading, onRefresh }: {
     setTimeout(() => setMsg(''), 5000);
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (e.currentTarget.querySelector('[data-uploading]')) {
+      setMsg('Wait for the image upload to finish.');
+      return;
+    }
     const body = { ...form,
       batch_year: form.batch_year ? Number(form.batch_year) : undefined,
       tags: form.tags ? form.tags.split(',').map(t => t.trim()) : [] };
@@ -72,9 +76,9 @@ export function JobsView({ jobs, loading, onRefresh }: {
           <p className="font-poppins font-bold text-white" style={{ fontSize:15, marginBottom:18 }}>Add New Job</p>
           <Flash msg={msg}/>
           <form onSubmit={submit} style={{ display:'flex', flexDirection:'column', gap:10 }}>
-            <ImageUpload value={form.logo_url} onChange={url=>setForm({...form,logo_url:url})}
+            <ImageUpload value={form.logo_url} onChange={url=>setForm(prev => ({ ...prev, logo_url: url }))}
               label="Company Logo" hint="shown on card & detail page" size={50}/>
-            <ImageUpload value={form.banner_url} onChange={url=>setForm({...form,banner_url:url})}
+            <ImageUpload value={form.banner_url} onChange={url=>setForm(prev => ({ ...prev, banner_url: url }))}
               label="Banner Image" hint="wide header image on detail page (optional)" size={50}/>
             {([
               {k:'title',      l:'Job Title',             r:true},
@@ -128,7 +132,7 @@ export function JobsView({ jobs, loading, onRefresh }: {
           <div style={{ display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:16 }}>
             <p className="font-poppins font-bold text-white" style={{ fontSize:15 }}>
               All Jobs&nbsp;
-              <span style={{ color:'rgba(255,255,255,0.3)',fontWeight:500 }}>({jobs.length})</span>
+              <span style={{ color:'rgba(255,255,255,0.3)',fontWeight:500 }}>({total})</span>
             </p>
           </div>
           <div style={{ display:'flex',flexDirection:'column',gap:8,maxHeight:700,overflowY:'auto' }}

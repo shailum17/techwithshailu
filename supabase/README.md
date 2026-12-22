@@ -46,6 +46,7 @@ Run these files in order (SQL Editor, or `psql`):
    - `20261214000000_strict_session_epoch.sql` initializes the admin counter and requires a valid row for each increment.
    - `20261214000100_job_search.sql` adds the invoker-rights filter function and excludes closed jobs at the database boundary.
    - `20261214000200_private_data.sql` removes obsolete subscriber policies and restricts private table privileges.
+   - `20261222000000_reviewed_job_approval.sql` checks the application URL and India deadline under the same row lock as approval and preserves cleared salaries. Apply before deploying the new approval handler.
 3. `seed-roadmaps.sql` — optional roadmap content (safe to re-run).
 
 `rls_policies.sql` is a legacy script. The migrations are authoritative for new installations and upgrades.
