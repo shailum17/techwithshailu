@@ -675,7 +675,7 @@ export function AutomationView() {
                 borderRadius: 8, padding: '5px 12px', fontSize: 11,
                 cursor: 'pointer', fontFamily: 'var(--font-outfit)', transition: 'all 0.12s',
               }}>
-              {s === 'all' ? 'All' : s === 'ok' ? '✓ OK' : '✗ Failed'}
+              {s === 'all' ? 'All' : s === 'ok' ? '✓ OK' : 'Failed or partial'}
             </button>
           ))}
 
@@ -706,7 +706,7 @@ export function AutomationView() {
             {filteredLogs.map((log, i) => (
               <div key={log.id ?? i}>
                 <div style={{
-                  display: 'flex', alignItems: 'center', gap: 12,
+                  display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
                   padding: '11px 14px', borderRadius: 10,
                   background: log.ok ? 'rgba(74,222,128,0.04)' : 'rgba(248,113,113,0.04)',
                   border: `1px solid ${log.ok ? 'rgba(74,222,128,0.12)' : 'rgba(248,113,113,0.12)'}`,
@@ -749,8 +749,8 @@ export function AutomationView() {
                       {log.fetched}↓ · {log.added}+ · {log.skipped ?? 0} dup
                     </span>
                   ) : (
-                    <span style={{ color: '#f87171', fontSize: 12, flexShrink: 0,
-                                    maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ color: '#f87171', fontSize: 12, flex: '0 1 280px',
+                                    overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
                       {log.partial && `${log.added} added · `}{log.error}
                     </span>
                   )}
