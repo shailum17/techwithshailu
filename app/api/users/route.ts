@@ -1,7 +1,7 @@
 /**
  * app/api/users/route.ts
  *
- * GET  /api/users  — list users (admin only)
+ * GET  /api/users  — subscriber count (admin only)
  * POST /api/users  — register / subscribe (public)
  */
 
@@ -20,12 +20,10 @@ export async function GET(req: NextRequest) {
   if (authError) return authError;
 
   try {
-    const { data, error } = await supabaseAdmin
-      .from('users')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return NextResponse.json(data ?? []);
+    const { count, error } = await supabaseAdmin
+      .from('users').select('id', { count: 'exact', head: true });
+    if (error || count === null) throw error ?? new Error('Count unavailable');
+    return NextResponse.json({ count }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('[GET /api/users]', err);
     // 503 (not 200 []) so clients and monitoring can tell "no data" from "DB down"
@@ -52,7 +50,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'email is required' }, { status: 400 });
     }
 
-    const email = (body.email as string).toLowerCase().trim().slice(0, 254);
+    const email = body.email.trim().toLowerCase();
+    if (email.length > 254) return NextResponse.json({ error: 'Email address is too long' }, { status: 400 });
 
     // Basic email format validation
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

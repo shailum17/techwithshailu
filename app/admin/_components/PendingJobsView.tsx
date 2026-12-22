@@ -2,15 +2,16 @@
 
 /* Review queue for auto-fetched jobs (approve / edit / reject). */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { IS } from './shared';
+import { safeHttpUrl } from '@/lib/validate';
 
 /* ═══════════════════════════════════════════════════════════════
    PENDING JOBS VIEW — approve / reject auto-fetched jobs
    ═══════════════════════════════════════════════════════════════ */
 export interface PendingJob {
   id: string; title: string; company: string; location: string;
-  type: string; salary: string | null; description: string | null;
+  type: string; salary: string | null; description?: string | null;
   description_preview: string;
   apply_link: string; source: string; fetched_at: string;
   /** Registration deadline from the source (Unstop), YYYY-MM-DD or a timestamp. */
@@ -34,6 +35,10 @@ export function ApproveDrawer({ draft, onChange, onClose, onApproved }: {
   const set = (k: keyof EditDraft, v: string | boolean) => onChange({ ...draft, [k]: v });
 
   async function confirm() {
+    if (!safeHttpUrl(draft.apply_link)) {
+      setErrMsg('Please enter a valid application link.');
+      return;
+    }
     setSaving(true); setErrMsg('');
     try {
       const res = await fetch('/api/admin/jobs/approve', {
@@ -215,19 +220,60 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
 
   function flash(text: string, ok = true) { setMsg(text); setMsgOk(ok); setTimeout(() => setMsg(''), 3500); }
 
+  const currentLoad = useRef<AbortController | null>(null);
+  const [visible, setVisible] = useState(24);
+  const [opening, setOpening] = useState(false);
+
   async function load() {
+    currentLoad.current?.abort();
+    const controller = new AbortController();
+    currentLoad.current = controller;
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/jobs/pending');
-      if (res.ok) { const data = await res.json(); setJobs(data); onBadgeUpdate(data.length); }
-      else flash('Failed to load pending jobs', false);
-    } catch { flash('Network error', false); }
-    finally { setLoading(false); }
+      // Fetch bounded summary pages on this tab only. Filters and source
+      // counts operate on the full queue, even when the DB caps each page.
+      const summaries = new Map<string, PendingJob>();
+      let offset = 0;
+      let total = Infinity;
+      while (offset < total) {
+        const res = await fetch('/api/admin/jobs/pending?offset=' + offset, { signal: controller.signal });
+        if (!res.ok) throw new Error('Queue unavailable');
+        const page = await res.json();
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(page.rows) || !Number.isSafeInteger(page.total)) throw new Error('Invalid queue');
+        total = Math.min(total, page.total);
+        if (page.rows.length === 0) break;
+        for (const row of page.rows) summaries.set(row.id, row);
+        offset += page.rows.length;
+      }
+      setJobs([...summaries.values()]);
+      onBadgeUpdate(summaries.size);
+      setVisible(24);
+    } catch {
+      if (!controller.signal.aborted) flash('Failed to load pending jobs', false);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }
 
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+    return () => currentLoad.current?.abort();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function openEditor(job: PendingJob) {
+  async function openEditor(summary: PendingJob) {
+    setOpening(true);
+    let job: PendingJob;
+    try {
+      const res = await fetch('/api/admin/jobs/pending?id=' + encodeURIComponent(summary.id));
+      if (!res.ok) throw new Error('Unavailable');
+      job = await res.json();
+    } catch {
+      flash('Could not open this job. Refresh the queue and try again.', false);
+      return;
+    } finally {
+      setOpening(false);
+    }
     setEditDraft({
       id: job.id, title: job.title ?? '', company: job.company ?? '',
       location: job.location ?? 'Remote', type: job.type ?? 'Internship',
@@ -396,7 +442,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
             {/* Footer row */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               {job.apply_link && (
-                <a href={job.apply_link} target="_blank" rel="noopener noreferrer"
+                <a href={safeHttpUrl(job.apply_link) ?? undefined} target="_blank" rel="noopener noreferrer"
                   style={{
                     display: 'inline-flex', alignItems: 'center', gap: 5,
                     color: '#A8E63D', fontSize: 12, textDecoration: 'none',
@@ -421,7 +467,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
 
           {/* ── Right: actions ── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0, paddingTop: 2 }}>
-            <button onClick={() => openEditor(job)} style={{
+            <button disabled={opening || loading} onClick={() => openEditor(job)} style={{
               background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.25)',
               color: '#4ade80', borderRadius: 10, padding: '9px 20px',
               fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
@@ -435,7 +481,7 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
               </svg>
               Approve
             </button>
-            <button onClick={() => reject(job.id)} style={{
+            <button disabled={opening || loading} onClick={() => reject(job.id)} style={{
               background: 'rgba(248,113,113,0.07)', border: '1px solid rgba(248,113,113,0.18)',
               color: '#f87171', borderRadius: 10, padding: '9px 20px',
               fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
@@ -660,7 +706,12 @@ export function PendingJobsView({ onBadgeUpdate }: { onBadgeUpdate: (n: number) 
                 Showing {filtered.length} of {jobs.length} pending jobs
               </p>
             )}
-            {filtered.map(job => <JobCard key={job.id} {...job} />)}
+            {filtered.slice(0, visible).map(job => <JobCard key={job.id} {...job} />)}
+            {visible < filtered.length && (
+              <button type="button" onClick={() => setVisible(n => n + 24)} className="text-lime py-2">
+                Show more ({filtered.length - visible} remaining)
+              </button>
+            )}
           </div>
         )}
 

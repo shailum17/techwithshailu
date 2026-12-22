@@ -22,7 +22,8 @@ import { sanitizeJobHtml } from '@/lib/sanitize';
 
 // Known section heading keywords → canonical label
 const SECTION_MAP: [RegExp, string][] = [
-  [/about (the )?(company|role|us|job|position|opportunity)/i,  'About the Company'],
+  [/about (the )?(company|us)/i,                           'About the Company'],
+  [/about (the )?(role|job|position|opportunity)/i,         'Role Overview'],
   [/company (overview|description|background)/i,               'About the Company'],
   [/job (description|summary|overview|details)/i,              'Role Overview'],
   [/role (overview|summary|description)/i,                     'Role Overview'],
@@ -32,11 +33,11 @@ const SECTION_MAP: [RegExp, string][] = [
   [/responsibilities/i,                                         'Responsibilities'],
   [/duties/i,                                                   'Responsibilities'],
   [/what we('re| are) looking for/i,                           'Requirements'],
+  [/preferred (qualifications?|skills?)/i,                      'Nice to Have'],
   [/requirements?/i,                                            'Requirements'],
   [/qualifications?/i,                                          'Requirements'],
   [/must.have/i,                                                'Requirements'],
   [/basic qualifications?/i,                                    'Requirements'],
-  [/preferred (qualifications?|skills?)/i,                      'Nice to Have'],
   [/nice.to.have/i,                                             'Nice to Have'],
   [/good.to.have/i,                                             'Nice to Have'],
   [/bonus (points?|skills?)/i,                                  'Nice to Have'],
@@ -65,10 +66,6 @@ interface Section {
   paras:   string[];   // paragraph texts
 }
 
-function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
 /** Longest line treated as a possible section heading. */
 const MAX_HEADING_CHARS = 60;
 const MAX_HEADING_WORDS = 8;
@@ -80,15 +77,15 @@ const MAX_HEADING_WORDS = 8;
  * instead of being replaced by a heading (#33).
  */
 function normalizeHeading(text: string): string {
-  const clean = stripTags(text).trim().replace(/[:*]+$/, '').trim();
+  const clean = text.trim().replace(/[:*]+$/, '').trim();
   if (!clean || clean.length > MAX_HEADING_CHARS) return '';
   if (/[.!?,;]$/.test(clean)) return '';
   if (clean.split(/\s+/).length > MAX_HEADING_WORDS) return '';
   for (const [pattern, label] of SECTION_MAP) {
-    if (pattern.test(clean)) return label;
+    if (pattern.exec(clean)?.[0] === clean) return label;
   }
   // ALL CAPS line that's short → treat as heading
-  if (clean === clean.toUpperCase() && clean.length > 3 && clean.length < 80) {
+  if (!clean.includes(':') && clean === clean.toUpperCase() && clean.length > 3 && clean.length < 80) {
     return clean.charAt(0) + clean.slice(1).toLowerCase();
   }
   return '';
@@ -177,7 +174,8 @@ export function formatJobDescription(raw: string): string {
       continue;
     }
 
-    const heading = normalizeHeading(line);
+    const colon = line.indexOf(':');
+    const heading = normalizeHeading(colon > 0 ? line.slice(0, colon) : line);
 
     if (heading) {
       // Save current section if it has content
@@ -185,13 +183,15 @@ export function formatJobDescription(raw: string): string {
         sections.push(current);
       }
       current = { heading, items: [], paras: [] };
+      const details = colon > 0 ? line.slice(colon + 1).trim() : '';
+      if (details) current.paras.push(details);
     } else if (line.length > 10) {
       // Could be a run-on "bullet" line separated by commas or semicolons
       // but only if it's inside a known list section
       const isListSection = /responsibilities|requirements|qualifications|process|duties/i.test(current.heading);
       // Split on ";" or ", " only — "₹1,50,000" must stay one item
       if (isListSection && /;|,\s/.test(line) && !line.endsWith('.') && line.length < 200) {
-        const parts = line.split(/;\s*|,\s+/).map(p => p.trim()).filter(p => p.length > 3);
+        const parts = line.split(/;\s*|,\s+/).map(p => p.trim()).filter(Boolean);
         if (parts.length >= 2) {
           current.items.push(...parts);
           continue;

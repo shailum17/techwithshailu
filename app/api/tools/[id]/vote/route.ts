@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sharedRateLimit } from '@/lib/sharedRateLimit';
+import { BodyTooLarge, readSmallJson } from '@/lib/boundedBody';
 import { isUuid } from '@/lib/validate';
 import { VOTE_LIMIT_PER_HOUR, VOTE_LIMIT_PER_TOOL_PER_DAY } from '@/lib/limits';
 
@@ -14,11 +15,14 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params;
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+  const hourly = await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_HOUR, windowMs: 60 * 60_000, prefix: 'vote' });
+  if (hourly) return hourly;
   let delta: unknown;
   let browserId: unknown;
   try {
-    ({ delta, browserId } = await req.json());
-  } catch {
+    ({ delta, browserId } = await readSmallJson(req, 1024));
+  } catch (err) {
+    if (err instanceof BodyTooLarge) return NextResponse.json({ error: 'Request too large' }, { status: 413 });
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
   if (delta !== 1 && delta !== -1) {
@@ -29,9 +33,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'A browser identifier is required' }, { status: 400 });
   }
   const voter = 'browser:' + createHash('sha256').update(browserId.toLowerCase()).digest('base64url');
-  const limited =
-    (await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_HOUR, windowMs: 60 * 60_000, prefix: 'vote' })) ??
-    (await sharedRateLimit(req, { limit: VOTE_LIMIT_PER_TOOL_PER_DAY, windowMs: 24 * 60 * 60_000, prefix: `vote:${id.toLowerCase()}:${delta}` }));
+  const limited = await sharedRateLimit(req, {
+    limit: VOTE_LIMIT_PER_TOOL_PER_DAY, windowMs: 24 * 60 * 60_000, prefix: `vote:${id.toLowerCase()}:${delta}`,
+  });
   if (limited) return limited;
 
   try {

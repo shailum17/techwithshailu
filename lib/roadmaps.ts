@@ -116,18 +116,16 @@ export async function getRoadmapCategories(): Promise<RoadmapCategory[]> {
 
 /* ── Fetch a single roadmap category by slug ────────────────── */
 export async function getRoadmapCategory(slug: string): Promise<RoadmapCategory | null> {
-  try {
-    const { data, error } = await supabase
-      .from('roadmaps')
-      .select('id, title, slug, description, content, tags, order')
-      .eq('slug', slug)
-      .maybeSingle();
+  const { data, error } = await supabase
+    .from('roadmaps')
+    .select('id, title, slug, description, content, tags, order')
+    .eq('slug', slug)
+    .maybeSingle();
 
-    if (error || !data) return null;
-
-    return toCategorySafe(data as RoadmapRow);
-  } catch (err) {
-    console.error('[getRoadmapCategory] fetch failed:', err instanceof Error ? err.message : err);
-    return null;
-  }
+  // Only an empty read should produce a cacheable not-found page.
+  if (error) throw new Error('Could not load roadmap');
+  if (!data) return null;
+  const category = toCategorySafe(data as RoadmapRow);
+  if (!category) throw new Error('Invalid roadmap content');
+  return category;
 }

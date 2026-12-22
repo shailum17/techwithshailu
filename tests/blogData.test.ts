@@ -12,6 +12,12 @@ const post = (slug: string, category = 'Jobs') => ({ id: slug, slug, title: slug
 
 beforeEach(() => db.reset());
 
+it('keeps missing posts separate from service outages', async () => {
+  db.queue({ data: null, error: null }, { data: null, error: { message: 'timeout' } });
+  await expect(getPublishedPost('missing')).resolves.toBeNull();
+  await expect(getPublishedPost('existing')).rejects.toThrow('Could not load');
+});
+
 describe('blog post page data (#20)', () => {
   it('loads the one post by slug, published only', async () => {
     db.queue({ data: post('hello'), error: null });

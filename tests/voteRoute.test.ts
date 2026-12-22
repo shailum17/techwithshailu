@@ -79,6 +79,11 @@ describe('POST /api/tools/:id/vote (#51)', () => {
     expect(String(args.p_voter)).not.toContain('100.70.9.4');
   });
 
+  it('rejects oversized vote bodies even without a content length', async () => {
+    expect((await vote(TOOL, { delta: 1, extra: 'a'.repeat(1024) })).status).toBe(413);
+    expect(votes[TOOL]).toBe(10);
+  });
+
   it('validates the id and delta', async () => {
     expect((await vote('not-a-uuid', { delta: 1 })).status).toBe(404);
     expect((await vote(TOOL, { delta: 1, browserId: 'bad' })).status).toBe(400);

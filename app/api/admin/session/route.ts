@@ -14,6 +14,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth, checkAdminKey } from '@/lib/adminAuth';
+import { BodyTooLarge, readSmallJson } from '@/lib/boundedBody';
+import { rateLimit } from '@/lib/rateLimit';
 import { bumpSessionEpoch, getSessionEpoch } from '@/lib/settings';
 import {
   ADMIN_SESSION_COOKIE,
@@ -23,11 +25,14 @@ import {
 } from '@/lib/adminSession';
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimit(req, { limit: 120, prefix: 'login-body' });
+  if (limited) return limited;
   let key = '';
   try {
-    const body = await req.json();
+    const body = await readSmallJson(req, 4096);
     if (typeof body?.key === 'string') key = body.key;
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLarge) return NextResponse.json({ error: 'Request too large' }, { status: 413 });
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 

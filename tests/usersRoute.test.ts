@@ -42,6 +42,12 @@ describe('POST /api/users', () => {
     expect(users[0]).toMatchObject({ email: 'student@example.com', role: 'user' });
   });
 
+  it('rejects a long address without silently changing the recipient', async () => {
+    const email = 'review@' + ('a'.repeat(60) + '.').repeat(4) + 'test';
+    expect((await post({ email })).status).toBe(400);
+    expect(users).toHaveLength(0);
+  });
+
   it('validates the email', async () => {
     expect((await post({ email: 'nope' })).status).toBe(400);
     expect((await post({ email: 42 })).status).toBe(400);

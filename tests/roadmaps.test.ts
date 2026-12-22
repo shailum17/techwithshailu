@@ -31,6 +31,13 @@ describe('lib/roadmaps (#21)', () => {
     expect(cats[0].subtitle).toBe('Algo');
   });
 
+  it('distinguishes missing roadmaps from failed reads and invalid content', async () => {
+    db.queue({ data: null, error: null }, { error: { message: 'timeout' } }, { data: row('web', '{bad') });
+    expect(await getRoadmapCategory('missing')).toBeNull();
+    await expect(getRoadmapCategory('web')).rejects.toThrow('Could not load roadmap');
+    await expect(getRoadmapCategory('web')).rejects.toThrow('Invalid roadmap content');
+  });
+
   it('keeps only http(s) resource links', async () => {
     db.queue({ data: row('web', {
       n1: { title: 'Basics', yt: [{ label: 'ok', url: 'https://youtu.be/x' }, { label: 'bad', url: 'javascript:alert(1)' }],

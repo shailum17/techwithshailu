@@ -2,24 +2,17 @@
 
 /* Blog editor, Markdown upload and post list. */
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { previewDocument } from '@/lib/previewDoc';
 import ImageUpload from '@/components/ImageUpload';
-import { Card, IS } from './shared';
+import { Card, IS, type BlogSummary } from './shared';
 
 /* ═══════════════════════════════════════════════════════════════
    BLOG VIEW — create, edit, publish blog posts
    ═══════════════════════════════════════════════════════════════ */
-export interface BlogPost {
-  id: string;
-  slug: string;
-  title: string;
+export interface BlogPost extends BlogSummary {
   excerpt: string;
-  category: string;
   content: string;
-  published: boolean;
-  published_at: string | null;
-  read_time: string;
   cover_url?: string;
   tags?: string[];
 }
@@ -33,8 +26,8 @@ export function slugify(text: string) {
     .replace(/^-+|-+$/g, '');
 }
 
-export function BlogView({ blogs, loading, onRefresh }: {
-  blogs: BlogPost[]; loading: boolean; onRefresh: () => void;
+export function BlogView({ blogs, loading, onRefresh, total, published }: {
+  blogs: BlogSummary[]; total: number; published: number; loading: boolean; onRefresh: () => void;
 }) {
   const emptyForm = {
     title: '', slug: '', excerpt: '', content: '', category: 'Jobs',
@@ -61,7 +54,23 @@ export function BlogView({ blogs, loading, onRefresh }: {
     setForm(f => ({ ...f, title: val, slug: editing ? f.slug : slugify(val) }));
   }
 
-  function startEdit(post: BlogPost) {
+  const editRequest = useRef(0);
+  const [opening, setOpening] = useState(false);
+  async function startEdit(summary: BlogSummary) {
+    const request = ++editRequest.current;
+    setOpening(true);
+    let post: BlogPost;
+    try {
+      const res = await fetch('/api/admin/blogs?id=' + encodeURIComponent(summary.id));
+      if (!res.ok) throw new Error('Could not load post');
+      post = await res.json();
+      if (request !== editRequest.current) return;
+    } catch {
+      if (request === editRequest.current) flash('Could not load the post. Try again.', false);
+      return;
+    } finally {
+      if (request === editRequest.current) setOpening(false);
+    }
     setEditing(post);
     setForm({
       title:      post.title,
@@ -77,13 +86,19 @@ export function BlogView({ blogs, loading, onRefresh }: {
   }
 
   function cancelEdit() {
+    editRequest.current++;
+    setOpening(false);
     setEditing(null);
     setForm(emptyForm);
     setPreview(false);
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (e.currentTarget.querySelector('[data-uploading]')) {
+      flash('Wait for the image upload to finish.', false);
+      return;
+    }
     setSaving(true);
     const body = {
       ...form,
@@ -119,7 +134,7 @@ export function BlogView({ blogs, loading, onRefresh }: {
     else flash('Delete failed', false);
   }
 
-  async function togglePublish(post: BlogPost) {
+  async function togglePublish(post: BlogSummary) {
     const res = await fetch(`/api/blogs/${post.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -175,8 +190,8 @@ export function BlogView({ blogs, loading, onRefresh }: {
     if (file) uploadMd(file);
   }
 
-  const pubCount   = blogs.filter(b => b.published).length;
-  const draftCount = blogs.length - pubCount;
+  const pubCount = published;
+  const draftCount = Math.max(0, total - published);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -335,7 +350,7 @@ published: false
             }}>{msg}</div>
           )}
 
-          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <form inert={opening} aria-busy={opening} onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {/* Title */}
             <div>
               <label style={{ display: 'block', color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 600,
@@ -403,6 +418,7 @@ published: false
 
             {/* Cover Image */}
             <ImageUpload
+              key={editing?.id ?? 'new'}
               label="Cover Image"
               hint="(optional)"
               value={form.cover_url}
@@ -458,7 +474,7 @@ published: false
               Publish immediately
             </label>
 
-            <button type="submit" disabled={saving || loading} className="btn-lime w-full py-2.5 text-sm"
+            <button type="submit" disabled={saving || opening || loading} className="btn-lime w-full py-2.5 text-sm"
               style={{ marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               {saving ? (
                 <><span style={{ width: 13, height: 13, border: '2px solid rgba(0,0,0,0.2)',
@@ -476,7 +492,7 @@ published: false
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
             <p className="font-poppins font-bold text-white" style={{ fontSize: 15 }}>
               All Posts&nbsp;
-              <span style={{ color: 'rgba(255,255,255,0.3)', fontWeight: 500 }}>({blogs.length})</span>
+              <span style={{ color: 'rgba(255,255,255,0.3)', fontWeight: 500 }}>({total})</span>
             </p>
             <button
               onClick={onRefresh}
@@ -523,7 +539,7 @@ published: false
           {/* Stats row */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 16 }}>
             {[
-              { label: 'Total',     value: blogs.length, color: '#A8E63D' },
+              { label: 'Total',     value: total, color: '#A8E63D' },
               { label: 'Published', value: pubCount,     color: '#4ade80' },
               { label: 'Drafts',    value: draftCount,   color: '#fb923c' },
             ].map(s => (
@@ -591,7 +607,7 @@ published: false
                 {/* Actions */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
                   {/* Edit */}
-                  <button onClick={() => startEdit(post)}
+                  <button disabled={opening || saving} onClick={() => startEdit(post)}
                     style={{ background: 'rgba(168,230,61,0.08)', border: '1px solid rgba(168,230,61,0.2)',
                               color: '#A8E63D', borderRadius: 7, padding: '5px 12px',
                               fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font-outfit)' }}

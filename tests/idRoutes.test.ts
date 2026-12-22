@@ -54,6 +54,14 @@ describe.each([
   ['roadmaps', roadmaps],
   ['blogs', blogs],
 ])('/api/%s/[id]', (_name, mod) => {
+  it('distinguishes an empty detail read from a failed read', async () => {
+    db.queue({ data: null, error: null }, { data: null, error: { code: '57014', message: 'private detail' } });
+    expect((await call(mod.GET, 'GET', ID)).status).toBe(404);
+    const failed = await call(mod.GET, 'GET', ID);
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).not.toContain('private detail');
+  });
+
   it('returns 404 for a non-UUID id without querying the database', async () => {
     expect((await call(mod.PUT, 'PUT', 'nope', { title: 'x' })).status).toBe(404);
     expect((await call(mod.DELETE, 'DELETE', 'nope')).status).toBe(404);

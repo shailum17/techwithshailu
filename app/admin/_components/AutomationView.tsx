@@ -39,6 +39,7 @@ export const SCHEDULE_OPTIONS = [
 const DAILY_RE = /^0 \d{1,2} \* \* \*$/;
 
 export interface RunLog {
+  partial?: boolean;
   id?:                string;
   trigger_type?:      string;
   ts:                 string;
@@ -92,7 +93,8 @@ export function AutomationView() {
           fetched:      d.fetched,
           added:        d.added_to_pending,
           skipped:      d.skipped_duplicates,
-          ok:           d.status !== 'error',   // 'skipped' (paused) is not a failure
+          ok:           d.status === 'success' || d.status === 'skipped',
+          partial:      d.status === 'partial',
           error:        d.error_message ?? undefined,
           raw_response: d.raw_response  ?? undefined,
         }));
@@ -104,6 +106,7 @@ export function AutomationView() {
 
   // Pause/resume is stored server-side (app_settings) and checked by the cron
   // route. The schedule itself is whatever is deployed in vercel.json.
+  const [settingsFailed, setSettingsFailed] = useState(false);
   const [schedEnabled,  setSchedEnabled]  = useState<boolean | null>(null);
   const [deployedCron,  setDeployedCron]  = useState<string | null>(null);
   const [schedSaving,   setSchedSaving]   = useState(false);
@@ -125,7 +128,7 @@ export function AutomationView() {
           if (/^\d+$/.test(hour ?? '')) setSchedHour(hour.padStart(2, '0'));
         }
       })
-      .catch(() => setSchedEnabled(null));
+      .catch(() => setSettingsFailed(true));
   }, []);
 
   const isCustomCron = schedPreset === 'custom';
@@ -177,7 +180,7 @@ export function AutomationView() {
     if (filterJobType  !== 'all')  params.set('type',      filterJobType);
     if (filterSource   !== 'all')  params.set('source',    filterSource);
     if (filterLocation.trim())     params.set('location',  filterLocation.trim());
-    if (filterMaxDays  !== 'all')  params.set('max_days',  filterMaxDays);
+    params.set('max_days', filterMaxDays);
     return `/api/cron/fetch-jobs?${params.toString()}`;
   }
 
@@ -185,7 +188,7 @@ export function AutomationView() {
     if (running) return;
     setRunning(true);
     try {
-      const res  = await fetch(buildFetchUrl(searchQuery));
+      const res  = await fetch(buildFetchUrl(searchQuery), { method: 'POST' });
       const data = await res.json();
       const src     = data.sources ?? {};
       const srcStr  = src.unstop !== undefined
@@ -197,9 +200,9 @@ export function AutomationView() {
         fetched: data.fetched          ?? data.sources?.merged ?? 0,
         added:   data.added_to_pending ?? 0,
         skipped: data.skipped_duplicates ?? 0,
-        ok:      !!data.success && !data.error,
+        ok:      res.ok && data.success === true,
+        partial: data.status === 'partial',
         error:   data.error
-          ?? (data.insert_errors ? data.insert_errors[0] : undefined)
           ?? (data.success ? undefined : 'Unknown error'),
         raw_response: srcStr || data.note || undefined,
       };
@@ -514,7 +517,7 @@ export function AutomationView() {
 
           <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, marginBottom: 16 }}>
             {schedEnabled === null
-              ? 'Loading… (or settings unavailable — apply the app_settings migration)'
+              ? (settingsFailed ? 'Schedule unknown. Reload to retry.' : 'Loading schedule…')
               : schedEnabled
               ? `Active — deployed schedule: ${deployedCron ? nextRunLabel(deployedCron) : 'none in vercel.json'}`
               : 'Paused — scheduled runs are skipped (manual searches still work).'}
@@ -717,7 +720,7 @@ export function AutomationView() {
                     color: log.ok ? '#4ade80' : '#f87171',
                     background: log.ok ? 'rgba(74,222,128,0.12)' : 'rgba(248,113,113,0.12)',
                     borderRadius: 4, padding: '1px 6px',
-                  }}>{log.ok ? 'OK' : 'FAIL'}</span>
+                  }}>{log.partial ? 'PARTIAL' : log.ok ? 'OK' : 'FAIL'}</span>
 
                   {/* Trigger badge */}
                   <span style={{
@@ -748,7 +751,7 @@ export function AutomationView() {
                   ) : (
                     <span style={{ color: '#f87171', fontSize: 12, flexShrink: 0,
                                     maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {log.error}
+                      {log.partial && `${log.added} added · `}{log.error}
                     </span>
                   )}
 

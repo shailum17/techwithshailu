@@ -13,7 +13,7 @@
  *
  * Auth:
  *   Vercel Cron : Authorization: Bearer <CRON_SECRET>
- *   Admin manual: x-admin-key: <ADMIN_SECRET>
+ *   Manual POST: same-origin admin session or x-admin-key
  *
  * Every run is logged to automation_logs table.
  */
@@ -160,15 +160,16 @@ async function fetchUnstop(query: string): Promise<Job[]> {
       },
     });
 
-    if (!res.ok) { console.warn(`[Unstop] HTTP ${res.status}`); return []; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const text = await res.text();
-    if (!text.trim()) return [];
+    if (!text.trim()) throw new Error('Empty provider response');
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const parsed: any = JSON.parse(text);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items: any[] = parsed?.data?.data ?? [];
+    const items: any[] = parsed?.data?.data;
+    if (!Array.isArray(items)) throw new Error('Invalid provider response');
     const now = Date.now();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -215,7 +216,7 @@ async function fetchUnstop(query: string): Promise<Job[]> {
     });
   } catch (err) {
     console.error('[Unstop]', err instanceof Error ? err.message : err);
-    return [];
+    throw err;
   }
 }
 
@@ -225,13 +226,10 @@ async function fetchUnstop(query: string): Promise<Job[]> {
    Aggregates: Naukri, TimesJobs, Shine, Monster India, company pages
    Env vars: ADZUNA_APP_ID, ADZUNA_APP_KEY
 ═════════════════════════════════════════════════════════════ */
-async function fetchAdzuna(query: string, maxDays = 30): Promise<Job[]> {
+async function fetchAdzuna(query: string, maxDays: number | null = 30): Promise<Job[]> {
   const appId  = process.env.ADZUNA_APP_ID;
   const appKey = process.env.ADZUNA_APP_KEY;
-  if (!appId || !appKey) {
-    console.warn('[Adzuna] keys not set — sign up free at developer.adzuna.com');
-    return [];
-  }
+  if (!appId || !appKey) throw new Error('Adzuna is not configured');
 
   try {
     const url = new URL('https://api.adzuna.com/v1/api/jobs/in/search/1');
@@ -241,20 +239,17 @@ async function fetchAdzuna(query: string, maxDays = 30): Promise<Job[]> {
     url.searchParams.set('what',             query);
     url.searchParams.set('what_or',          'fresher intern internship graduate entry-level');
     url.searchParams.set('sort_by',          'date');
-    url.searchParams.set('max_days_old',     String(maxDays));
+    if (maxDays !== null) url.searchParams.set('max_days_old',     String(maxDays));
     url.searchParams.set('content-type',     'application/json');
 
     const res = await fetchWithTimeout(url.toString(), {});
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      console.warn(`[Adzuna] HTTP ${res.status}: ${body.slice(0, 150)}`);
-      return [];
-    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data: any  = await res.json();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const list: any[] = data?.results ?? [];
+    const list: any[] = data?.results;
+    if (!Array.isArray(list)) throw new Error('Invalid provider response');
     console.log(`[Adzuna] found ${list.length}`);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -289,7 +284,7 @@ async function fetchAdzuna(query: string, maxDays = 30): Promise<Job[]> {
     });
   } catch (err) {
     console.error('[Adzuna]', err instanceof Error ? err.message : err);
-    return [];
+    throw err;
   }
 }
 
@@ -355,15 +350,14 @@ async function fetchOneRapidQuery(query: string, key: string, datePosted: string
       9000
     );
 
-    if (!res.ok) { console.warn(`[RapidAPI] HTTP ${res.status} for "${query}"`); return []; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const parsed: any = await res.json();
     const raw = parsed?.data;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let items: any[] = [];
-    if (Array.isArray(raw))                                items = raw;
-    else if (raw && typeof raw === 'object')               items = raw.jobs ?? raw.results ?? [];
+    const items: any[] = Array.isArray(raw) ? raw : raw?.jobs ?? raw?.results;
+    if (!Array.isArray(items)) throw new Error('Invalid provider response');
 
     console.log(`[RapidAPI] "${query}" → ${items.length} jobs`);
 
@@ -416,16 +410,19 @@ async function fetchOneRapidQuery(query: string, key: string, datePosted: string
       query,
       error: err instanceof Error ? err.message : err,
     });
-    return [];
+    throw err;
   }
 }
 
+type TrackProvider = (source: string, request: Promise<Job[]>) => Promise<Job[]>;
+
 async function fetchRapidAPI(
   query: string,
+  track: TrackProvider,
   { includeCompanyQueries, maxDays }: { includeCompanyQueries: boolean; maxDays?: number },
 ): Promise<Job[]> {
   const key = process.env.RAPIDAPI_KEY;
-  if (!key) { console.warn('[RapidAPI] RAPIDAPI_KEY not set'); return []; }
+  if (!key) return track('RapidAPI', Promise.reject(new Error('RapidAPI is not configured')));
 
   // ── Base queries — always run (cover all major Indian job boards) ──
   const baseQueries = [
@@ -453,13 +450,8 @@ async function fetchRapidAPI(
 
   console.log(`[RapidAPI] ${toRun.length} queries (${baseQueries.length} base + ${isManual ? 0 : todaySet.length} company)`);
 
-  // Run base queries in parallel, company queries in parallel separately
-  const [baseResults, companyResults] = await Promise.all([
-    Promise.all(baseQueries.map(q => fetchOneRapidQuery(q, key, datePosted))),
-    isManual ? Promise.resolve([]) : Promise.all(todaySet.map(q => fetchOneRapidQuery(q, key, datePosted))),
-  ]);
-
-  const all = [...baseResults.flat(), ...(Array.isArray(companyResults) ? companyResults.flat() : [])];
+  const batches = await Promise.all(toRun.map(q => track('RapidAPI', fetchOneRapidQuery(q, key, datePosted))));
+  const all = batches.flat();
   console.log(`[RapidAPI] total: ${all.length}`);
   return all;
 }
@@ -544,55 +536,77 @@ async function expirePastDeadlineJobs(): Promise<number> {
    MAIN HANDLER
 ═════════════════════════════════════════════════════════════ */
 export async function GET(req: NextRequest) {
-
-  // Auth check — fail closed:
-  //  • Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. If CRON_SECRET is
-  //    not configured, cron auth is disabled entirely (never compare against
-  //    the string "Bearer undefined").
-  //  • Otherwise fall back to the admin key check, which is timing-safe and
-  //    rate-limited.
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = req.headers.get('authorization') ?? '';
-  const isCron     = !!cronSecret && safeEqual(authHeader, `Bearer ${cronSecret}`);
-
-  if (!isCron) {
-    // A manual run changes data on a GET. The SameSite=Strict session cookie
-    // already isn't sent cross-site; also refuse any browser request the
-    // browser itself marks as cross-site (defence in depth, #70).
-    if (req.headers.get('sec-fetch-site') === 'cross-site') {
-      return Response.json({ error: 'Forbidden' }, { status: 403 });
-    }
-    const authError = await checkAdminAuth(req);
-    if (authError) return authError;
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !safeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  return runImport(req, 'cron');
+}
 
-  const trigger  = isCron ? 'cron' : 'manual';
+export async function POST(req: NextRequest) {
+  // Scripts send an explicit key. Browser sessions must prove the request's origin.
+  // Next can normalize the loopback address or use the server's internal hostname.
+  // Compare against the public host and scheme as forwarded by the deployment proxy.
+  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? req.nextUrl.host;
+  const scheme = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.slice(0, -1);
+  const expectedOrigin = scheme + '://' + host;
+  if (req.headers.get('sec-fetch-site') === 'cross-site' ||
+      (!req.headers.get('x-admin-key') && req.headers.get('origin') !== expectedOrigin)) {
+    return Response.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  const denied = await checkAdminAuth(req);
+  if (denied) return denied;
+  return runImport(req, 'manual');
+}
+
+async function runImport(req: NextRequest, trigger: 'cron' | 'manual') {
   const params   = new URL(req.url).searchParams;
   const rawQuery = (params.get('q') ?? 'software developer internship india').slice(0, 200);
   // Admin panel filters (type / source / location / max_days). The cron sends none.
   const filters  = parseFetchFilters(params);
+  const anyAge = params.get('max_days') === 'all';
 
   // Scheduled runs respect the admin panel's pause switch; manual runs always go ahead
-  if (trigger === 'cron' && !(await getAutoFetchEnabled())) {
-    console.log('[cron] auto-fetch is paused in admin settings — skipping');
-    await saveLog({ trigger_type: trigger, query: rawQuery, status: 'skipped',
-                    fetched: 0, error_message: 'Auto-fetch paused in admin settings' });
-    return Response.json({ success: true, skipped: true, reason: 'Auto-fetch is paused' });
+  if (trigger === 'cron') {
+    let enabled: boolean;
+    try {
+      enabled = await getAutoFetchEnabled();
+    } catch {
+      const error = 'Schedule check failed. No provider requests were sent.';
+      await saveLog({ trigger_type: trigger, query: rawQuery, status: 'error', error_message: error });
+      return Response.json({ success: false, error }, { status: 503 });
+    }
+    if (!enabled) {
+      await saveLog({ trigger_type: trigger, query: rawQuery, status: 'skipped',
+                      fetched: 0, error_message: 'Auto-fetch paused in admin settings' });
+      return Response.json({ success: true, skipped: true, reason: 'Auto-fetch is paused' });
+    }
   }
 
   console.log(`[cron] START trigger=${trigger} query="${rawQuery}" filters=${JSON.stringify(filters)}`);
 
-  // Runs on every (non-paused) run, before the early return for "no results"
   const expiredCount = await expirePastDeadlineJobs();
+  const failures = new Set<string>();
+  let completed = 0;
+  const track: TrackProvider = async (source, request) => {
+    try {
+      const result = await request;
+      completed++;
+      return result;
+    } catch {
+      failures.add(source);
+      return [];
+    }
+  };
 
-  // ── Fetch the selected sources in parallel ───────────────
-  const wants = (src: 'unstop' | 'adzuna' | 'rapidapi') => !filters.source || filters.source === src;
+  // Optional providers without credentials are skipped on a general search.
+  // An explicitly selected, unconfigured provider is a failed request.
   const [unstopJobs, adzunaJobs, rapidJobs] = await Promise.all([
-    wants('unstop')   ? fetchUnstop(rawQuery) : Promise.resolve([] as Job[]),
-    wants('adzuna')   ? fetchAdzuna(rawQuery, filters.maxDays ?? 30) : Promise.resolve([] as Job[]),
-    wants('rapidapi')
-      ? fetchRapidAPI(rawQuery, { includeCompanyQueries: trigger === 'cron', maxDays: filters.maxDays })
-      : Promise.resolve([] as Job[]),
+    !filters.source || filters.source === 'unstop' ? track('Unstop', fetchUnstop(rawQuery)) : [],
+    filters.source === 'adzuna' || (!filters.source && process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY)
+      ? track('Adzuna', fetchAdzuna(rawQuery, anyAge ? null : filters.maxDays)) : [],
+    filters.source === 'rapidapi' || (!filters.source && process.env.RAPIDAPI_KEY)
+      ? fetchRapidAPI(rawQuery, track, { includeCompanyQueries: trigger === 'cron', maxDays: filters.maxDays }) : [],
   ]);
 
   // ── Merge + global dedupe by title+company, then apply filters ──
@@ -611,17 +625,6 @@ export async function GET(req: NextRequest) {
     merged:   allJobs.length,
   };
   console.log(`[cron] merged:`, summary);
-
-  if (allJobs.length === 0) {
-    await saveLog({ trigger_type: trigger, query: rawQuery, status: 'success',
-                    fetched: 0, raw_response: JSON.stringify(summary) });
-    // Same shape as the normal response so the admin panel can read `sources`
-    return Response.json({
-      success: true, query: rawQuery, trigger, sources: summary,
-      fetched: 0, added_to_pending: 0, skipped_duplicates: 0, expired_jobs: expiredCount, telegram: 'skipped',
-      note: 'No results from the selected sources (or their API keys are not set).',
-    });
-  }
 
   // ── Insert non-duplicates into pending_jobs ───────────────
   // Batched: one lookup per 50 keys per table + one bulk insert.
@@ -681,7 +684,7 @@ export async function GET(req: NextRequest) {
   // ── Purge long-reviewed rows ──────────────────────────────
   // Approved/rejected rows are only kept to stop listings being re-queued;
   // after ~4 months the source listing has expired anyway.
-  {
+  if (allJobs.length) {
     const cutoff = new Date(Date.now() - REVIEWED_RETENTION_DAYS * 86_400_000).toISOString();
     const { error: purgeErr } = await supabaseAdmin
       .from('pending_jobs')
@@ -691,15 +694,20 @@ export async function GET(req: NextRequest) {
     if (purgeErr) console.warn('[cron] purge of reviewed rows failed:', purgeErr.message);
   }
 
-  // ── Log to DB ─────────────────────────────────────────────
+  const problems: string[] = [];
+  if (failures.size) problems.push('Provider failed: ' + [...failures].join(', '));
+  if (errors.length) problems.push(errors.length + ' pending job(s) could not be saved');
+  const failed = completed === 0 || (errors.length > 0 && newCount === 0);
+  const outcome = failed ? 'error' : problems.length ? 'partial' : 'success';
+  const errorMessage = problems.join('. ') || undefined;
   await saveLog({
     trigger_type:       trigger,
     query:              rawQuery,
-    status:             errors.length > 0 && newCount === 0 ? 'error' : 'success',
+    status:             outcome,
     fetched:            allJobs.length,
     added_to_pending:   newCount,
     skipped_duplicates: dupeCount,
-    error_message:      errors.length > 0 ? errors.slice(0, 5).join('; ') : undefined,
+    error_message:      errorMessage,
     raw_response:       JSON.stringify(summary),
   });
 
@@ -735,7 +743,9 @@ export async function GET(req: NextRequest) {
   console.log(`[cron] DONE added=${newCount} dupes=${dupeCount} errors=${errors.length}`);
 
   return Response.json({
-    success:            true,
+    success:            outcome === 'success',
+    status:             outcome,
+    error:              errorMessage,
     query:              rawQuery,
     trigger,
     sources:            summary,
@@ -743,7 +753,6 @@ export async function GET(req: NextRequest) {
     added_to_pending:   newCount,
     skipped_duplicates: dupeCount,
     expired_jobs:       expiredCount,
-    insert_errors:      errors.length > 0 ? errors : undefined,
     telegram,
-  });
+  }, { status: failed ? (completed === 0 ? 502 : 503) : outcome === 'partial' ? 207 : 200 });
 }

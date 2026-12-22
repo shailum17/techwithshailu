@@ -17,6 +17,12 @@ describe('sanitizeBlogHtml', () => {
     expect(out).toContain('rel="noopener noreferrer"');
   });
 
+  it('preserves image-only wrappers through repeated sanitization', () => {
+    const once = sanitizeBlogHtml('<div><p><img src="https://example.org/photo.png" alt="a"></p></div>');
+    expect(once).toContain('src="https://example.org/photo.png"');
+    expect(sanitizeBlogHtml(once)).toBe(once);
+  });
+
   it('keeps images with https src', () => {
     expect(sanitizeBlogHtml('<img src="https://x.com/a.png" alt="a">')).toContain('<img');
   });
@@ -166,6 +172,14 @@ describe('formatJobDescription never drops sentences (#33)', () => {
   it('keeps the original order of plain paragraphs', () => {
     const out = formatJobDescription(input);
     expect(out.indexOf('payments')).toBeLessThan(out.indexOf('Stipend'));
+  });
+
+  it('preserves inline details and optional qualifications on import and display', () => {
+    const html = formatJobDescription('Requirements: 3 years of experience\nPreferred qualifications: React');
+    expect(html).toContain('<h2>Requirements</h2>\n<p>3 years of experience</p>');
+    expect(html).toContain('<h2>Nice to Have</h2>\n<p>React</p>');
+    expect(formatJobDescription(html)).toBe(html);
+    expect(formatJobDescription('Basic requirements include SQL')).toContain('Basic requirements include SQL');
   });
 
   it('still promotes real headings', () => {
