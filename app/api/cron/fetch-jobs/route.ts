@@ -516,20 +516,22 @@ async function insertPending(rows: PendingRow[]): Promise<{ inserted: number; er
  * Marks live jobs whose deadline has passed (India date) as expired.
  * Public queries already hide them; this keeps the admin panel and the
  * database in step. A job is open through its whole deadline day.
- * Returns how many jobs were expired (0 on error, which is logged).
+ * A confirmed zero is different from an update whose outcome is unknown.
  */
-async function expirePastDeadlineJobs(): Promise<number> {
-  const { data, error } = await supabaseAdmin
-    .from('jobs')
-    .update({ status: 'expired' })
-    .eq('status', 'live')
-    .lt('deadline', todayInIndia())
-    .select('id');
-  if (error) {
-    console.warn('[cron] expiring past-deadline jobs failed:', error.message);
-    return 0;
+async function expirePastDeadlineJobs(): Promise<number | null> {
+  try {
+    // Count affected rows without downloading IDs subject to the API row cap.
+    const { count, error } = await supabaseAdmin
+      .from('jobs')
+      .update({ status: 'expired' }, { count: 'exact' })
+      .eq('status', 'live')
+      .lt('deadline', todayInIndia());
+    if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return count;
+    console.warn('[cron] job expiration unconfirmed', error?.code ?? 'invalid count');
+  } catch {
+    console.warn('[cron] job expiration request failed');
   }
-  return data?.length ?? 0;
+  return null;
 }
 
 /* ═════════════════════════════════════════════════════════════
@@ -626,6 +628,10 @@ async function runImport(req: NextRequest, trigger: 'cron' | 'manual') {
   };
   console.log(`[cron] merged:`, summary);
 
+  const problems: string[] = [];
+  if (expiredCount === null) problems.push('Could not confirm job expiration');
+  if (failures.size) problems.push('Provider failed: ' + [...failures].join(', '));
+
   // ── Insert non-duplicates into pending_jobs ───────────────
   // Batched: one lookup per 50 keys per table + one bulk insert.
   let newCount  = 0;
@@ -638,10 +644,11 @@ async function runImport(req: NextRequest, trigger: 'cron' | 'manual') {
   if (lookup.error) {
     // Without a reliable lookup every job would look new — don't flood the queue
     console.error('[cron] duplicate lookup failed, nothing inserted:', lookup.error);
+    problems.push('Duplicate check failed. No jobs were added');
+    const error = problems.join('. ');
     await saveLog({ trigger_type: trigger, query: rawQuery, status: 'error', fetched: allJobs.length,
-                    error_message: `duplicate check failed: ${lookup.error}`, raw_response: JSON.stringify(summary) });
-    return Response.json({ success: false, error: 'Duplicate check failed; nothing was added. See automation logs.' },
-                         { status: 500 });
+                    error_message: error, raw_response: JSON.stringify(summary) });
+    return Response.json({ success: false, status: 'error', error, expired_jobs: expiredCount }, { status: 500 });
   }
 
   const rows = [];
@@ -686,16 +693,19 @@ async function runImport(req: NextRequest, trigger: 'cron' | 'manual') {
   // after ~4 months the source listing has expired anyway.
   if (allJobs.length) {
     const cutoff = new Date(Date.now() - REVIEWED_RETENTION_DAYS * 86_400_000).toISOString();
-    const { error: purgeErr } = await supabaseAdmin
-      .from('pending_jobs')
-      .delete()
-      .in('status', ['approved', 'rejected'])
-      .lt('fetched_at', cutoff);
-    if (purgeErr) console.warn('[cron] purge of reviewed rows failed:', purgeErr.message);
+    try {
+      const { error } = await supabaseAdmin
+        .from('pending_jobs')
+        .delete()
+        .in('status', ['approved', 'rejected'])
+        .lt('fetched_at', cutoff);
+      if (error) throw error;
+    } catch {
+      console.warn('[cron] purge of reviewed rows failed');
+      problems.push('Cleanup of old reviewed jobs failed');
+    }
   }
 
-  const problems: string[] = [];
-  if (failures.size) problems.push('Provider failed: ' + [...failures].join(', '));
   if (errors.length) problems.push(errors.length + ' pending job(s) could not be saved');
   const failed = completed === 0 || (errors.length > 0 && newCount === 0);
   const outcome = failed ? 'error' : problems.length ? 'partial' : 'success';
@@ -740,7 +750,7 @@ async function runImport(req: NextRequest, trigger: 'cron' | 'manual') {
     }
   }
 
-  console.log(`[cron] DONE added=${newCount} dupes=${dupeCount} errors=${errors.length}`);
+  console.log(`[cron] DONE status=${outcome} added=${newCount} dupes=${dupeCount} insertErrors=${errors.length}`);
 
   return Response.json({
     success:            outcome === 'success',

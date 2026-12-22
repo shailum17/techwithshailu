@@ -11,6 +11,8 @@ type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
 let failWrites = false;
 let settingsError = false;
+let expirationFailure: 'database' | 'network' | 'unconfirmed' | null = null;
+let cleanupFailure: 'database' | 'network' | null = null;
 const calls: { table: string; op: string; arg?: unknown }[] = [];
 /** Simulate the database before / after migrations/20261126000100_job_dedupe_key.sql */
 const mode: { migrated: boolean; failLookup: boolean; raceRow: Row | null } = { migrated: true, failLookup: false, raceRow: null };
@@ -76,6 +78,8 @@ function table(name: string) {
       const q = {
         in(col: string, vals: unknown[]) { conds.push(r => vals.includes(r[col])); return q; },
         lt(col: string, val: string) {
+          if (cleanupFailure === 'network') return Promise.reject(new Error('private connection details'));
+          if (cleanupFailure === 'database') return Promise.resolve({ error: { message: 'private database details' } });
           conds.push(r => String(r[col]) < val);
           const before = db[name].length;
           db[name] = db[name].filter(r => !conds.every(c => c(r)));
@@ -85,16 +89,19 @@ function table(name: string) {
       };
       return q;
     },
-    update(patch: Row) {
+    update(patch: Row, options?: { count?: string }) {
       const conds: ((r: Row) => boolean)[] = [];
       const q = {
         eq(col: string, val: unknown) { conds.push(r => r[col] === val); return q; },
-        lt(col: string, val: string) { conds.push(r => r[col] != null && String(r[col]) < val); return q; },
-        select() {
+        async lt(col: string, val: string) {
+          if (expirationFailure === 'network') throw new Error('private connection details');
+          if (expirationFailure === 'database') return { count: null, error: { code: '57014', message: 'private database details' } };
+          conds.push(r => r[col] != null && String(r[col]) < val);
           const hit = db[name].filter(r => conds.every(c => c(r)));
           hit.forEach(r => Object.assign(r, patch));
           calls.push({ table: name, op: 'update', arg: hit.length });
-          return Promise.resolve({ data: hit.map(r => ({ id: r.title })), error: null });
+          const count = options?.count === 'exact' && expirationFailure !== 'unconfirmed' ? hit.length : null;
+          return { count, error: null };
         },
       };
       return q;
@@ -152,6 +159,8 @@ beforeEach(() => {
   calls.length = 0;
   failWrites = false;
   settingsError = false;
+  expirationFailure = null;
+  cleanupFailure = null;
   mode.migrated = true;
   mode.failLookup = false;
   mode.raceRow = null;
@@ -340,6 +349,28 @@ describe('GET /api/cron/fetch-jobs', () => {
     expect(titles).toEqual(expect.arrayContaining(['Old pending', 'New rejected']));
   });
 
+  it.each(['database', 'network'] as const)('reports failed cleanup after importing jobs (%s)', async failure => {
+    cleanupFailure = failure;
+    db.pending_jobs = [{ title: 'Old', company: 'A', status: 'approved', fetched_at: '2020-01-01' }];
+    const { status, body } = await run();
+    expect(status).toBe(207);
+    expect(body).toMatchObject({ status: 'partial', success: false, expired_jobs: 0, added_to_pending: 3 });
+    expect(body.error).toMatch(/cleanup/i);
+    expect(body.error).not.toContain('private');
+    expect(db.pending_jobs).toHaveLength(4);
+    expect(db.automation_logs[0]).toMatchObject({ status: 'partial', error_message: body.error });
+  });
+
+  it('retains both maintenance warnings in the same log entry', async () => {
+    expirationFailure = 'database';
+    cleanupFailure = 'network';
+    const { status, body } = await run();
+    expect(status).toBe(207);
+    expect(body.error).toMatch(/job expiration/i);
+    expect(body.error).toMatch(/cleanup/i);
+    expect(db.automation_logs).toMatchObject([{ status: 'partial', error_message: body.error }]);
+  });
+
   it('applies admin filters (location) on a manual run', async () => {
     const { body } = await run('?location=pune&source=unstop', { 'x-admin-key': 'admin-secret' });
     expect(body.trigger).toBe('manual');
@@ -458,6 +489,55 @@ describe('GET /api/cron/fetch-jobs', () => {
     expect(body.added_to_pending).toBe(2);
     expect(calls.some(c => c.op === 'select-in:title')).toBe(true);
     expect(calls.some(c => c.op === 'insert' && c.table === 'pending_jobs')).toBe(true);
+  });
+
+  it.each(['database', 'network', 'unconfirmed'] as const)(
+    'reports a partial run and keeps new jobs when expiration fails (%s)', async failure => {
+      expirationFailure = failure;
+      db.jobs = [{ title: 'Closed', company: 'A', status: 'live', deadline: '2020-01-01' }];
+      const { status, body } = await run();
+      expect(status).toBe(207);
+      expect(body).toMatchObject({
+        success: false, status: 'partial', expired_jobs: null, added_to_pending: 3, telegram: 'sent',
+      });
+      expect(body.error).toMatch(/job expiration/i);
+      expect(body.error).not.toContain('private');
+      // An update may have committed even if the response lost its count.
+      expect(db.jobs[0].status).toBe(failure === 'unconfirmed' ? 'expired' : 'live');
+      expect(db.pending_jobs).toHaveLength(3);
+      expect(db.automation_logs).toMatchObject([{
+        status: 'partial', error_message: body.error, added_to_pending: 3,
+      }]);
+    },
+  );
+
+  it('distinguishes failed expiration from zero expired jobs on empty manual searches', async () => {
+    const headers = { 'x-admin-key': 'admin-secret' };
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ data: { data: [] } }));
+    expirationFailure = 'database';
+    expect(await run('', headers)).toMatchObject({
+      status: 207, body: { status: 'partial', success: false, fetched: 0, expired_jobs: null },
+    });
+    expirationFailure = null;
+    expect(await run('', headers)).toMatchObject({
+      status: 200, body: { status: 'success', success: true, fetched: 0, expired_jobs: 0 },
+    });
+    expect(db.automation_logs.map(r => r.status)).toEqual(['partial', 'success']);
+    expect(telegramCalls).toHaveLength(0);
+  });
+
+  it.each(['provider', 'lookup', 'insert'] as const)('keeps the %s failure status if expiration also fails', async issue => {
+    expirationFailure = 'database';
+    if (issue === 'provider') vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    if (issue === 'lookup') mode.failLookup = true;
+    if (issue === 'insert') failWrites = true;
+    const { status, body } = await run();
+    expect(status).toBe({ provider: 502, lookup: 500, insert: 503 }[issue]);
+    expect(body).toMatchObject({ success: false, status: 'error', expired_jobs: null });
+    expect(body.error).toMatch(/job expiration/i);
+    expect(body.error).toMatch({ provider: /provider/i, lookup: /duplicate/i, insert: /saved/i }[issue]);
+    expect(db.automation_logs[0]).toMatchObject({ status: 'error', error_message: body.error });
+    expect(telegramCalls).toHaveLength(0);
   });
 
   it('expires live jobs past their deadline (India date) on every run, even with no new listings (#19)', async () => {
